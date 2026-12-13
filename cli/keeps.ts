@@ -32,15 +32,31 @@ import {
   type KeepsClient,
 } from "./lib.js";
 
-const USAGE = `usage:
-  keeps ls [--archived] [--trash] [--label NAME] [--json]
-  keeps show <id...> [--json]
-  keeps export [--label NAME] [--archived]
-  keeps rm <id...> | --label NAME | --all
-  keeps archive <id...>
-  keeps add [--title T] [--label NAME] [--color C] <text> | -
-  keeps labels
-  keeps whoami`;
+const USAGE = `Read and edit synced notes.
+
+Usage: keeps <command> [options]
+
+Read:
+  ls [--label NAME] [--archived] [--trash]  List notes and IDs
+  show <id...>                              Read selected notes
+  export [--label NAME] [--archived]        Print notes as Markdown
+  labels                                    List labels and counts
+  whoami                                    Check the token and list devices
+
+Change:
+  add <text> | add -          Create a note from text or stdin
+  archive <id...>             Archive selected notes
+  rm <id...>                  Move selected notes to the trash
+  rm --label NAME | rm --all  Trash matching notes in bulk
+
+Use --json with ls, show or export. A unique ID prefix is enough.
+For add, use --title TEXT, --label NAME or --color COLOR.
+For bulk removal, check the same selection with ls first. Use --archived
+to include archived notes. Changes sync across devices.
+
+Examples:
+  keeps ls --json
+  keeps add --title Ideas - < note.txt`;
 
 interface Args {
   cmd: string;

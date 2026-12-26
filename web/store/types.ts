@@ -54,14 +54,10 @@ export interface Store {
   remove(id: string): Promise<void>;
   /** Un-delete + un-archive with fresh updatedAt. */
   restore(id: string): Promise<void>;
-  /** Write a fresh tombstone without dropping the row. */
-  tombstone(id: string): Promise<void>;
-  /**
-   * Hard-drop the local row. Call only after the tombstone has been
-   * pushed (see SyncEngine.deleteForever); later pulls re-insert the
-   * tombstone, which stays hidden by the views.
-   */
-  dropLocal(id: string): Promise<void>;
+  /** Return the exact tombstone written, or undefined if the row was absent. */
+  tombstone(id: string): Promise<Note | undefined>;
+  /** Atomically drop only the version that was pushed. A concurrent restore wins. */
+  dropLocal(expected: Note): Promise<void>;
   getCursor(): Promise<number>;
   setCursor(value: number): Promise<void>;
   /** Max updatedAt successfully pushed (survives reloads; see SyncEngine). */
@@ -72,4 +68,10 @@ export interface Store {
   exportJson(): Promise<string>;
   importJson(json: string): Promise<{ imported: number }>;
   subscribe(fn: () => void): () => void;
+}
+
+/** Same timestamp alone is insufficient: edits can tie within a millisecond. */
+export function sameTombstone(current: Note | undefined, expected: Note): boolean {
+  return current?.deleted === true && current.id === expected.id &&
+    current.updatedAt === expected.updatedAt && JSON.stringify(current) === JSON.stringify(expected);
 }

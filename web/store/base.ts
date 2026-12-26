@@ -17,7 +17,7 @@ export abstract class BaseStore implements Store {
   protected abstract init(): Promise<void>;
   protected abstract loadAll(): Promise<Note[]>;
   protected abstract saveRaw(note: Note): Promise<void>;
-  protected abstract dropRaw(id: string): Promise<void>;
+  protected abstract dropRaw(expected: Note): Promise<boolean>;
   abstract getCursor(): Promise<number>;
   abstract setCursor(value: number): Promise<void>;
   abstract getPushMark(): Promise<number>;
@@ -69,30 +69,31 @@ export abstract class BaseStore implements Store {
     this.notify();
   }
 
-  private async stamp(id: string, patch: Partial<Note>): Promise<void> {
+  private async stamp(id: string, patch: Partial<Note>): Promise<Note | undefined> {
     await this.ready;
     const current = (await this.loadAll()).find((n) => n.id === id);
     if (!current) return;
-    await this.saveRaw({ ...current, ...patch, updatedAt: Date.now() });
+    const saved = { ...current, ...patch, updatedAt: Date.now() };
+    await this.saveRaw(saved);
     this.notify();
+    return saved;
   }
 
-  remove(id: string): Promise<void> {
+  async remove(id: string): Promise<void> {
+    await this.stamp(id, { deleted: true });
+  }
+
+  async restore(id: string): Promise<void> {
+    await this.stamp(id, { deleted: false, archived: false });
+  }
+
+  tombstone(id: string): Promise<Note | undefined> {
     return this.stamp(id, { deleted: true });
   }
 
-  restore(id: string): Promise<void> {
-    return this.stamp(id, { deleted: false, archived: false });
-  }
-
-  tombstone(id: string): Promise<void> {
-    return this.stamp(id, { deleted: true });
-  }
-
-  async dropLocal(id: string): Promise<void> {
+  async dropLocal(expected: Note): Promise<void> {
     await this.ready;
-    await this.dropRaw(id);
-    this.notify();
+    if (await this.dropRaw(expected)) this.notify();
   }
 
   /**

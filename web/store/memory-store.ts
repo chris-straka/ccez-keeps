@@ -4,6 +4,7 @@ import type { Note } from "../../shared/note.js";
 import type { Drawing } from "../../shared/drawing.js";
 import { isDrawing } from "../../shared/drawing.js";
 import { BaseStore } from "./base.js";
+import { sameTombstone } from "./types.js";
 import type { DrawingStore } from "./drawings.js";
 
 export class MemoryStore extends BaseStore implements DrawingStore {
@@ -32,9 +33,8 @@ export class MemoryStore extends BaseStore implements DrawingStore {
     return Promise.resolve();
   }
 
-  protected dropRaw(id: string): Promise<void> {
-    this.rows.delete(id);
-    return Promise.resolve();
+  protected async dropRaw(expected: Note): Promise<boolean> {
+    return sameTombstone(this.rows.get(expected.id), expected) && this.rows.delete(expected.id);
   }
 
   getCursor(): Promise<number> {

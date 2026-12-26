@@ -8,11 +8,13 @@ import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.cstraka.keeps.sync.Attachment
 import dev.cstraka.keeps.sync.ChecklistItem
 import dev.cstraka.keeps.sync.Note
+import dev.cstraka.keeps.sync.PendingNoteDelete
 import dev.cstraka.keeps.sync.apiJson
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.decodeFromString
@@ -114,6 +116,19 @@ interface NoteDao {
 
     @Query("DELETE FROM notes WHERE id = :id")
     suspend fun dropLocal(id: String)
+
+    @Transaction
+    suspend fun tombstone(id: String): Note? {
+        val current = byId(id) ?: return null
+        val row = current.copy(deleted = 1, updatedAt = System.currentTimeMillis())
+        upsert(row)
+        return row.toNote()
+    }
+
+    @Transaction
+    suspend fun finishDelete(pending: PendingNoteDelete) {
+        if (pending.shouldDrop(byId(pending.id)?.toNote())) dropLocal(pending.id)
+    }
 }
 
 @Database(

@@ -20,7 +20,7 @@ import { desktopAutostart, desktopSetAutostart, desktopSignIn, isDesktop } from 
 /** Minimal sync surface the shell needs (satisfied by SyncEngine). */
 export interface SyncPort {
   schedulePush(): void;
-  deleteForever(id: string): Promise<void>;
+  deleteForever(id: string, selected: Note): Promise<void>;
   /** A title for a note's text (POST /api/title); null when none came. */
   titleFor?(text: string): Promise<string | null>;
 }
@@ -870,7 +870,7 @@ export class KeepsApp extends HTMLElement {
     this.emptyArmed = false;
     try {
       const trash = await this.requireStore().list("trash");
-      for (const note of trash) await this.sync?.deleteForever(note.id);
+      for (const note of trash) await this.sync?.deleteForever(note.id, note);
       buzz("destructive");
     } catch {
       buzz("error");
@@ -1572,7 +1572,7 @@ export class KeepsApp extends HTMLElement {
         break;
       case "delete-forever": {
         try {
-          await this.sync?.deleteForever(id);
+          await this.sync?.deleteForever(id, note);
           buzz("confirm");
         } catch {
           buzz("error");

@@ -47,6 +47,13 @@ fun changedSince(notes: List<Note>, since: Long): List<Note> =
 class PendingNoteDelete(private val expected: Note) {
     init { require(expected.deleted) }
 
+    companion object {
+        /** A queued action applies to one trip to Trash. Reuse its timestamp
+         * so it cannot supersede a newer restore on another device. */
+        fun start(selected: Note, current: Note?): PendingNoteDelete? =
+            if (selected.deleted && selected == current) PendingNoteDelete(selected) else null
+    }
+
     val id get() = expected.id
     private var pushed = false
 

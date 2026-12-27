@@ -413,16 +413,74 @@ describe("SyncEngine", () => {
     engine2.destroy();
   });
 
+  test("empty trash skips a second note restored during the first sync", async () => {
+    const first = note({ id: "a", deleted: true, updatedAt: 2000 });
+    const second = note({ id: "b", deleted: true, updatedAt: 1000 });
+    const restored = { ...second, deleted: false, updatedAt: 3000 };
+    const server = makeServer([first, restored]);
+    const store = new MemoryStore([first, second]);
+    await store.setPushMark(2000);
+    const engine = new SyncEngine(store, { fetchFn: server.fetchFn, online: () => true });
+    try {
+      const trash = await store.list("trash");
+      expect(trash.map((n) => n.id)).toEqual(["a", "b"]);
+      for (const selected of trash) {
+        await engine.deleteForever(selected.id, selected);
+        if (selected.id === "a") expect(await store.get("b")).toEqual(restored);
+      }
+      expect(await store.get("a")).toBeUndefined();
+      expect(server.rows().get("b")).toEqual(restored);
+      expect(await store.get("b")).toEqual(restored);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  test("permanent deletion does not outrank a restore still on another device", async () => {
+    const trashed = note({ id: "1", deleted: true, updatedAt: 1000 });
+    const restored = { ...trashed, deleted: false, updatedAt: 2000 };
+    const server = makeServer([restored]);
+    const store = new MemoryStore([trashed]);
+    const engine = new SyncEngine(store, { fetchFn: server.fetchFn, online: () => true });
+    try {
+      await engine.deleteForever(trashed.id);
+      expect(server.rows().get("1")).toEqual(restored);
+      expect(await store.get("1")).toEqual(restored);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  test("stale trash actions skip live notes and newer trips to Trash", async () => {
+    const selected = note({ id: "1", deleted: true });
+    const server = makeServer();
+    const store = new MemoryStore();
+    const engine = new SyncEngine(store, { fetchFn: server.fetchFn, online: () => true });
+    try {
+      const live = { ...selected, deleted: false, updatedAt: 2000 };
+      await store.put(live);
+      await engine.deleteForever(live.id);
+      expect(await store.get(live.id)).toEqual(live);
+      const retrash = { ...selected, updatedAt: 3000 };
+      await store.put(retrash);
+      await engine.deleteForever(selected.id, selected);
+      expect(await store.get(selected.id)).toEqual(retrash);
+      expect(server.requests).toHaveLength(0);
+    } finally {
+      engine.destroy();
+    }
+  });
+
   test("deleteForever pushes the tombstone then drops locally; offline throws", async () => {
     const server = makeServer();
-    const store = new MemoryStore([note({ id: "1", updatedAt: 100 })]);
+    const store = new MemoryStore([note({ id: "1", updatedAt: 100, deleted: true })]);
     const onlineEngine = new SyncEngine(store, { fetchFn: server.fetchFn, online: () => true });
     await onlineEngine.deleteForever("1");
     expect(await store.get("1")).toBeUndefined();
     expect(server.rows().get("1")?.deleted).toBe(true);
     onlineEngine.destroy();
 
-    const store2 = new MemoryStore([note({ id: "2", updatedAt: 100 })]);
+    const store2 = new MemoryStore([note({ id: "2", updatedAt: 100, deleted: true })]);
     const offlineEngine = new SyncEngine(store2, {
       fetchFn: server.fetchFn,
       online: () => false,
@@ -467,7 +525,7 @@ describe("SyncEngine", () => {
   });
 
   test("deleteForever keeps the tombstone when the push fails", async () => {
-    const store = new MemoryStore([note({ id: "1", updatedAt: 100 })]);
+    const store = new MemoryStore([note({ id: "1", updatedAt: 100, deleted: true })]);
     // An unrelated row may have been pushed from a clock ahead of ours.
     await store.setPushMark(Date.now() + 60_000);
     const engine = new SyncEngine(store, {

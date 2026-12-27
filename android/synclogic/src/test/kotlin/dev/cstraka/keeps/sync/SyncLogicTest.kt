@@ -3,6 +3,8 @@ package dev.cstraka.keeps.sync
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private fun base(
@@ -12,6 +14,21 @@ private fun base(
 ): Note = newNote(id = "a", title = "t", body = body, updatedAt = updatedAt, deleted = deleted)
 
 class SyncLogicTest {
+
+    @Test
+    fun queuedDeletionOnlyAppliesToTheSelectedTripToTrash() {
+        val selected = base(deleted = true)
+        val live = selected.copy(deleted = false, updatedAt = 2000)
+        assertNull(PendingNoteDelete.start(live, live))
+        assertNull(PendingNoteDelete.start(selected, null))
+        assertNull(PendingNoteDelete.start(selected, live))
+        assertNull(PendingNoteDelete.start(selected, selected.copy(updatedAt = 3000)))
+        assertNull(PendingNoteDelete.start(selected, selected.copy(body = "edited")))
+        val pending = assertNotNull(PendingNoteDelete.start(selected, selected.copy()))
+        assertTrue(pending.needsPush(selected))
+        pending.acknowledge(listOf(selected))
+        assertEquals(false, pending.shouldDrop(pickWinner(selected, live)))
+    }
 
     @Test
     fun permanentDeleteRequiresTheExactTombstoneInASuccessfulPush() {

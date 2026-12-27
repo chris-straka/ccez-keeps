@@ -51,7 +51,7 @@ Local-first SPA: Web Components render from IndexedDB (via `idb`) synchronously;
 
 Frozen contracts (Phase 0, blocks everything): `Note` model, `GET /api/notes?since=<cursor>` + `POST /api/notes/sync {upserts, tombstones, since?}` shapes, IndexedDB store interface, D1/Drizzle schema. Any contract change needs a plan update before lane agents continue.
 
-Contract amendment (seq cursor, implemented): conflicts resolve by `updatedAt` LWW; dissemination uses a server-minted `seq` (every write deletes + reinserts to mint a fresh seq), so late-arriving old-timestamp rows stay visible. `since`/`cursor` are opaque seq values — see `contracts/api.md` "Two clocks".
+Conflicts resolve by `updatedAt` LWW. The server assigns a fresh `seq` to each successful write so late-arriving old-timestamp rows stay visible. `since`/`cursor` are opaque seq values — see `contracts/api.md` "Two clocks".
 
 Contract amendment (markdown body, implemented): `body` may carry `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, `- [ ] `/`- [x] ` markers, stored verbatim and rendered per client (`web/components/markdown.ts`; Android port pending). No model, validation, or sync-shape change.
 

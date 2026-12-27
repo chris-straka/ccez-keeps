@@ -41,10 +41,11 @@ CREATE TABLE device_tokens (
 );`;
 
 let db: NotesDb;
+let sqlite: Database;
 let app: ReturnType<typeof createApp>;
 
 beforeEach(() => {
-  const sqlite = new Database(":memory:");
+  sqlite = new Database(":memory:");
   sqlite.exec(DDL);
   db = drizzle(sqlite);
   app = createApp({
@@ -138,6 +139,23 @@ describe("POST /api/notes/sync", () => {
     expect(body.deltas[0]?.body).toBe("new");
     const stored = await getNotes(0);
     expect(stored.body.notes.find((n) => n.id === "1")?.body).toBe("new");
+  });
+
+  test("a restore arriving between the conflict check and write survives empty trash", async () => {
+    const deleted = note({ id: "1", deleted: true, updatedAt: 100 });
+    const seed = await postSync({ tombstones: [deleted] });
+    // Simulate another device restoring after getByIds, while the worker
+    // reserves a sequence number. Keep the restore behind the request's
+    // cursor to check that the winner is explicitly sent back.
+    sqlite.exec(`CREATE TRIGGER concurrent_restore AFTER UPDATE ON _sync_seq
+      BEGIN UPDATE notes SET deleted = 0, updatedAt = 300 WHERE id = '1'; END;`);
+    const result = await postSync({
+      tombstones: [{ ...deleted, updatedAt: 200 }],
+      since: seed.body.cursor,
+    });
+    expect(result.body.applied).toBe(0);
+    expect(result.body.deltas).toEqual([{ ...deleted, deleted: false, updatedAt: 300 }]);
+    expect((await getNotes()).body.notes).toEqual(result.body.deltas);
   });
 
   test("newer tombstone deletes; a live edit arriving later still wins", async () => {

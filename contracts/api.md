@@ -133,11 +133,16 @@ Newer `updatedAt` wins; equal timestamps → lexicographically larger JSON
 wins. A newer tombstone deletes; an older tombstone loses to a newer live
 edit. No duplicates: merge is keyed by `id`.
 
+Empty Trash and Delete forever resend the selected note's original
+deletion timestamp. A newer restore still wins if it arrives during
+the write. Clients only remove an unchanged local copy once the sync
+request containing that deletion succeeds.
+
 ## Two clocks
 
 `updatedAt` (client wall clock) decides conflicts only. Dissemination uses
-`seq`, a server counter: every write deletes + reinserts the row to mint a
-fresh seq, so a late-arriving old-timestamp row is still newer than every
+`seq`, a server counter. Each successful write gets a fresh seq,
+so a late-arriving old-timestamp row is still newer than every
 outstanding cursor and can never go unseen. `since`/`cursor` are seq
 values; clients treat them as opaque.
 

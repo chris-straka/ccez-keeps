@@ -31,7 +31,7 @@ export const notes = sqliteTable("notes", {
   // Server-assigned write sequence (dissemination order). Conflicts are
   // still decided by updatedAt (wall clock, LWW); seq only decides WHAT
   // the client hasn't seen, so late-arriving old-timestamp rows stay
-  // visible. Every write deletes + reinserts to mint a fresh seq.
+  // visible. Every successful write gets a fresh seq.
   seq: integer("seq").notNull().default(0),
 });
 

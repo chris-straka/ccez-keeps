@@ -92,6 +92,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- A drawing from ccez-launcher's home, as a note. -->
+            <intent-filter>
+                <action android:name="dev.cstraka.keeps.action.SKETCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <receiver

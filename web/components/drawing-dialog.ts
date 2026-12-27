@@ -2,7 +2,7 @@
 // `{ strokes }` (normalized 0..1 coordinates, see shared/drawing.ts) or
 // `drawing-cancel`. Strokes stay vector: tiny payloads, crisp at any size,
 // and directly portable to the Android Canvas renderer.
-import type { DrawingStroke } from "../../shared/drawing.js";
+import { DRAWING_LIMITS, type DrawingStroke } from "../../shared/drawing.js";
 
 export interface DrawingDraft {
   strokes: DrawingStroke[];
@@ -107,14 +107,14 @@ export class DrawingDialog extends HTMLElement {
     if (!this.current) return;
     event.preventDefault();
     const pts = this.current.points;
-    if (pts.length < 2000) pts.push(this.point(event));
+    if (pts.length < DRAWING_LIMITS.maxPointsPerStroke) pts.push(this.point(event));
     this.paint();
   }
 
   private end(event: PointerEvent): void {
     if (!this.current) return;
     event.preventDefault();
-    if (this.current.points.length > 1 && this.strokes.length < 200) {
+    if (this.current.points.length > 1 && this.strokes.length < DRAWING_LIMITS.maxStrokes) {
       this.strokes.push(this.current);
     }
     this.current = null;

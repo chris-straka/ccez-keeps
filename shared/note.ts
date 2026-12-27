@@ -204,9 +204,18 @@ export function newNote(
   };
 }
 
-/** A note's words as one text: the body, or its checklist rows when it
- * has them (what a title is made from). */
+const DRAWING_LINE = /^\s*!\[drawing\]\([^)\s]+\)\s*$/;
+
+/** A sketch is any note with a drawing in it; it stays in Notes too. */
+export function isSketchNote(note: Pick<Note, "body">): boolean {
+  return note.body.split("\n").some((line) => DRAWING_LINE.test(line));
+}
+
+/** A note's words as one text: the body less its drawings, or its
+ * checklist rows when it has them (what a title is made from). */
 export function noteText(note: Pick<Note, "body" | "checklist">): string {
   const items = note.checklist ?? [];
-  return items.length > 0 ? items.map((i) => i.text).join("\n") : note.body;
+  return items.length > 0 ? items.map((i) => i.text).join("\n") : isSketchNote(note)
+      ? note.body.split("\n").filter((line) => !DRAWING_LINE.test(line)).join("\n").trim()
+      : note.body;
 }

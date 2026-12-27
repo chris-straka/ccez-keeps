@@ -15,6 +15,7 @@ import dev.cstraka.keeps.sync.DrawingPoint
 import dev.cstraka.keeps.sync.DrawingStroke
 import dev.cstraka.keeps.sync.Label
 import dev.cstraka.keeps.sync.Note
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -86,7 +87,8 @@ class DrawingUiTest {
     }
 
     @Test
-    fun editor_drawButtonSavesStrokeAndInsertsMarker() {
+    fun editor_drawButtonSavesStrokeAndShowsIt_removeTakesItOff() {
+        var saved: String? = null
         var savedId: String? = null
         var savedStrokes: List<DrawingStroke>? = null
         compose.setContent {
@@ -96,7 +98,7 @@ class DrawingUiTest {
                 initialBody = "hi",
                 initialColor = "default",
                 onDismiss = {},
-                onConfirm = { _, _, _, _, _, _, _, _ -> },
+                onConfirm = { _, body, _, _, _, _, _, _ -> saved = body },
                 onSaveDrawing = { id, s -> savedId = id; savedStrokes = s },
             )
         }
@@ -110,7 +112,13 @@ class DrawingUiTest {
         assert(got.size == 1) { "expected 1 stroke, got ${got.size}" }
         assert(got[0].points.size >= 2) { "stroke has no points" }
         // The marker lands on its own line so sync and render agree.
-        compose.onNodeWithText("hi\n![drawing]($id)", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("drawing-thumbnail", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("![drawing]", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Save").performClick()
+        assertEquals("hi\n![drawing]($id)", saved)
+        compose.onNodeWithContentDescription("Remove drawing").performClick()
+        compose.onNodeWithText("Save").performClick()
+        assertEquals("hi", saved)
     }
 
     @Test

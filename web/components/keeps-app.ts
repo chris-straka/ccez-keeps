@@ -30,6 +30,8 @@ const ICONS: Record<NoteView, string> = {
     '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="1.5" width="10" height="13" rx="1.5"/><line x1="5.5" y1="5.5" x2="10.5" y2="5.5"/><line x1="5.5" y1="8.5" x2="10.5" y2="8.5"/><line x1="5.5" y1="11.5" x2="8.5" y2="11.5"/></svg>',
   ideas:
     '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 1.8a4.2 4.2 0 0 0-2.5 7.6c.5.4.8 1 .8 1.6v.5h3.4V11c0-.6.3-1.2.8-1.6A4.2 4.2 0 0 0 8 1.8z"/><line x1="6.3" y1="13.2" x2="9.7" y2="13.2"/><line x1="6.9" y1="14.8" x2="9.1" y2="14.8"/></svg>',
+  sketches:
+    '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M10.8 2.6l2.6 2.6-7.6 7.6-3.3.7.7-3.3z"/><path d="M9.4 4l2.6 2.6"/></svg>',
   archive:
     '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="3" width="13" height="10" rx="1"/><line x1="1.5" y1="6" x2="14.5" y2="6"/><line x1="6.5" y1="9" x2="9.5" y2="9"/></svg>',
   trash:
@@ -62,6 +64,7 @@ const GRID_ICON =
 const VIEWS: { id: NoteView; label: string }[] = [
   { id: "notes", label: "Notes" },
   { id: "ideas", label: "Ideas" },
+  { id: "sketches", label: "Sketches" },
   { id: "reminders", label: "Reminders" },
   { id: "archive", label: "Archive" },
   { id: "trash", label: "Trash" },
@@ -240,6 +243,7 @@ export class KeepsApp extends HTMLElement {
     const known: NoteView[] = [
       "notes",
       "ideas",
+      "sketches",
       "reminders",
       "archive",
       "trash",
@@ -633,7 +637,7 @@ export class KeepsApp extends HTMLElement {
         </div>
         ${this.isBucketView() ? `<button class="layout-toggle" data-layout-toggle aria-label="${this.listMode ? "Grid view" : "List view"}" title="${this.listMode ? "Grid view" : "List view"}">${this.listMode ? GRID_ICON : LIST_ICON}</button>` : ""}
         <button class="idea-note" data-idea aria-label="New idea" title="New idea (I)">${IDEA_ICON}<span>Idea</span></button>
-        <button class="new-note" data-new="open">${this.view === "reminders" ? "+ New reminder" : "+ New"}</button>
+        <button class="new-note" data-new="open">${this.view === "reminders" ? "+ New reminder" : this.view === "sketches" ? "+ New sketch" : "+ New"}</button>
       </header>
       <div class="layout${this.navOpen ? " nav-open" : ""}">
         <nav class="sidebar" aria-label="Views">
@@ -661,6 +665,7 @@ export class KeepsApp extends HTMLElement {
     return (
       this.view === "notes" ||
       this.view === "ideas" ||
+      this.view === "sketches" ||
       this.view === "reminders" ||
       this.view === "archive" ||
       this.view === "trash"
@@ -958,7 +963,9 @@ export class KeepsApp extends HTMLElement {
             ? "No upcoming reminders"
             : this.view === "ideas"
               ? "No ideas yet"
-              : "No notes yet";
+              : this.view === "sketches"
+                ? "No sketches yet"
+                : "No notes yet";
       grid.appendChild(empty);
     }
     this.layoutMasonry(grid as HTMLElement);
@@ -1155,6 +1162,10 @@ export class KeepsApp extends HTMLElement {
     const newBtn = target.closest("[data-new]");
     if (newBtn && this.view === "ideas") {
       this.openIdea();
+      return;
+    }
+    if (newBtn && this.view === "sketches") {
+      this.dispatchEvent(new CustomEvent("drawing-open"));
       return;
     }
     if (newBtn) {
@@ -1643,6 +1654,9 @@ export class KeepsApp extends HTMLElement {
       body.value = `${body.value.slice(0, caret)}${prefix}${marker}\n${body.value.slice(caret)}`;
       body.focus();
       body.dispatchEvent(new Event("input", { bubbles: true }));
+    } else {
+      // Drawn from the Sketches view: the sketch is the note.
+      await store.put(newNote({ id: crypto.randomUUID(), body: `![drawing](${id})`, order: await store.topOrder() }));
     }
     this.sync?.schedulePush();
   }

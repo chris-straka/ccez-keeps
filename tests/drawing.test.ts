@@ -47,7 +47,7 @@ describe("isDrawing", () => {
         drawing({ id: "a", strokes: [{ ...stroke(), points: [{ x: NaN, y: 0 }] }] }),
       ),
     ).toBe(false);
-    const tooMany = Array.from({ length: 201 }, () => stroke([]));
+    const tooMany = Array.from({ length: 1001 }, () => stroke([]));
     expect(isDrawing(drawing({ id: "a", strokes: tooMany }))).toBe(false);
   });
 });

@@ -94,6 +94,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -138,7 +139,10 @@ import dev.cstraka.keeps.data.attachmentBitmap
 import dev.cstraka.keeps.data.processImageBytes
 import dev.cstraka.keeps.sync.Attachment
 import dev.cstraka.keeps.sync.ChecklistItem
+import dev.cstraka.keeps.sync.Drawing
 import dev.cstraka.keeps.sync.DrawingStroke
+import dev.cstraka.keeps.sync.joinDrawings
+import dev.cstraka.keeps.sync.splitDrawings
 import dev.cstraka.keeps.sync.Label
 import dev.cstraka.keeps.sync.Note
 import dev.cstraka.keeps.sync.NoteLimits
@@ -162,6 +166,7 @@ fun NoteDialog(
     initialRepeat: String? = null,
     initialChecklist: List<ChecklistItem>? = null,
     initialAttachments: List<Attachment> = emptyList(),
+    drawings: Map<String, Drawing> = emptyMap(),
     /** Open with the caret at the end of the body (a tap on an existing
      * note's body) instead of in the title (a new note, or a title tap). */
     startInBody: Boolean = false,
@@ -177,7 +182,11 @@ fun NoteDialog(
     val context = LocalContext.current
     val bodyFocus = remember { FocusRequester() }
     // State-based fields: only these take pasted images (contentReceiver).
-    val bodyState = rememberTextFieldState(initialBody, TextRange(initialBody.length))
+    // The drawings that end the body show as pictures under the text.
+    val (openText, openDrawings) = remember { splitDrawings(initialBody) }
+    val drawn = remember { mutableStateListOf(*openDrawings.toTypedArray()) }
+    val justDrawn = remember { mutableStateMapOf<String, List<DrawingStroke>>() }
+    val bodyState = rememberTextFieldState(openText, TextRange(openText.length))
     fun setBody(text: String, selection: TextRange = TextRange(text.length)) {
         bodyState.edit {
             replace(0, length, text)
@@ -277,7 +286,7 @@ fun NoteDialog(
     }
     // Undo history over body text (mirrors the web editor's snapshot
     // history; title stays a plain field on both clients).
-    val history = remember { mutableListOf(initialBody) }
+    val history = remember { mutableListOf(openText) }
     var histIdx by remember { mutableStateOf(0) }
     fun pushHist(text: String) {
         // Undo/redo land the field on history[histIdx]: no new step.
@@ -321,12 +330,10 @@ fun NoteDialog(
     }
     var drawOpen by remember { mutableStateOf(false) }
     fun insertDrawing(id: String, strokes: List<DrawingStroke>) {
+        if (strokes.isEmpty()) return
         onSaveDrawing(id, strokes)
-        val cur = bodyState.text.toString()
-        val prefix = if (cur.isEmpty() || cur.endsWith("\n")) cur else "$cur\n"
-        val out = "$prefix![drawing]($id)"
-        setBody(out)
-        pushHist(out)
+        justDrawn[id] = strokes
+        drawn.add(id)
     }
     fun toggleList() {
         val text = bodyState.text.toString()
@@ -362,8 +369,11 @@ fun NoteDialog(
         items?.filter { it.text.isNotBlank() }
             ?.take(NoteLimits.MAX_CHECKLIST_ITEMS)
             ?.map { it.copy(text = it.text.take(NoteLimits.MAX_CHECKLIST_TEXT)) }
-    fun bodyForSave(): String =
-        checklistForSave()?.joinToString("\n") { it.text } ?: bodyState.text.toString()
+    fun bodyForSave(): String {
+        val text = checklistForSave()?.joinToString("\n") { it.text } ?: bodyState.text.toString()
+        // Untouched, the body goes back exactly as it came.
+        return if (text == openText && drawn.toList() == openDrawings) initialBody else joinDrawings(text, drawn.toList())
+    }
     // Back / tap-outside keep the draft like Keep does; only Cancel discards.
     // Unchanged notes just close, so reopening never bumps updatedAt.
     fun closeKeeping() {
@@ -500,7 +510,7 @@ fun NoteDialog(
                                 textStyle = MaterialTheme.typography.bodyLarge,
                                 lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 4),
                                 modifier = Modifier.fillMaxWidth()
-                                    .then(if (selIds.isEmpty() && reminder == null) Modifier.heightIn(min = minBodyHeight) else Modifier)
+                                    .then(if (selIds.isEmpty() && reminder == null && drawn.isEmpty()) Modifier.heightIn(min = minBodyHeight) else Modifier)
                                     .focusRequester(bodyFocus)
                                     .then(receiveImages)
                                     .testTag("editorBody"),
@@ -552,6 +562,18 @@ fun NoteDialog(
                                     },
                                     enabled = rows.size < NoteLimits.MAX_CHECKLIST_ITEMS,
                                 ) { Text("+ Add item") }
+                            }
+                        }
+                        for (id in drawn.toList()) {
+                            val strokes = justDrawn[id] ?: drawings[id]?.takeUnless { it.deleted }?.strokes
+                            Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                                DrawingThumbnail(strokes.orEmpty())
+                                IconButton(
+                                    onClick = { drawn.remove(id) },
+                                    modifier = Modifier.align(Alignment.TopEnd),
+                                ) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Remove drawing", tint = Color.White)
+                                }
                             }
                         }
                         // Chips: labels, then the reminder with its repeat.

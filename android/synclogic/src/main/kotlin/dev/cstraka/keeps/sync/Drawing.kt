@@ -32,7 +32,7 @@ data class Drawing(
 }
 
 object DrawingLimits {
-    const val MAX_STROKES = 200
+    const val MAX_STROKES = 1000
     const val MAX_POINTS_PER_STROKE = 2000
     const val MAX_WIDTH = 100.0
     const val MAX_COLOR_LENGTH = 32
@@ -145,3 +145,40 @@ fun drawingRefs(body: String): List<String> = body.lineSequence()
     .map { drawingRefRe.matchEntire(it.trim())?.groupValues?.get(1) }
     .filterNotNull()
     .toList()
+
+/** The line a note's body carries for a drawing. */
+fun drawingMarker(id: String): String = "![drawing]($id)"
+
+/** A sketch is any note with a drawing in it; it stays in Notes too. */
+fun isSketchNote(note: Note): Boolean = drawingRefs(note.body).isNotEmpty()
+
+/** A body without its drawing lines: what was written. */
+fun bodyWords(body: String): String =
+    if ("![drawing](" !in body) body
+    else body.lineSequence().filter { drawingRefs(it).isEmpty() }.joinToString("\n").trim()
+
+/**
+ * A body as the editor shows it: the text, and the drawings that end it.
+ * One in the middle of the text stays there as its line.
+ */
+fun splitDrawings(body: String): Pair<String, List<String>> {
+    val lines = body.split("\n")
+    val text = lines.dropLastWhile { it.isBlank() || drawingRefs(it).isNotEmpty() }
+    val ids = lines.drop(text.size).flatMap { drawingRefs(it) }
+    return if (ids.isEmpty()) body to ids else text.joinToString("\n") to ids
+}
+
+/** The other way: [splitDrawings]' two parts as one body. */
+fun joinDrawings(text: String, ids: List<String>): String =
+    if (ids.isEmpty()) text
+    else (listOf(text.trimEnd('\n')).filter { it.isNotEmpty() } + ids.map(::drawingMarker)).joinToString("\n")
+
+/** Strokes another app hands over, as the JSON a drawing syncs as. Null when they are no drawing. */
+fun parseStrokes(json: String): List<DrawingStroke>? {
+    val strokes = try {
+        apiJson.decodeFromString<List<DrawingStroke>>(json)
+    } catch (_: IllegalArgumentException) {
+        return null
+    }
+    return strokes.takeIf { it.isNotEmpty() && isDrawing(Drawing(id = "check", strokes = it)) }
+}

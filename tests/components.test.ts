@@ -1536,6 +1536,32 @@ describe("keeps-app labels + reminders (WEB-CLIENTS)", () => {
     t.cleanup();
   });
 
+  test("Sketches lists the notes with a drawing, and New there draws one", async () => {
+    const t = mount([
+      note({ id: "1", title: "Groceries" }),
+      note({ id: "2", title: "Shelf", body: "80 cm\n![drawing](d1)" }),
+    ]);
+    await t.ready;
+    await t.tick();
+    const titles = () => t.cards().map((c) => (c as unknown as { note: { title: string } }).note.title);
+    expect(titles().sort()).toEqual(["Groceries", "Shelf"]);
+    t.app.querySelector<HTMLButtonElement>('[data-view="sketches"]')!.click();
+    await t.tick();
+    expect(titles()).toEqual(["Shelf"]);
+    t.app.querySelector<HTMLButtonElement>('[data-new="open"]')!.click();
+    expect(t.app.querySelector(".draw-canvas")).not.toBeNull();
+    const strokes = [{ color: "white", width: 4, points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }];
+    t.app.querySelector("drawing-dialog")!.dispatchEvent(
+      new CustomEvent("drawing-save", { bubbles: true, composed: true, detail: { strokes } }),
+    );
+    await t.tick();
+    const made = (await t.store.all()).find((n) => n.id !== "1" && n.id !== "2");
+    const id = made?.body.match(/^!\[drawing\]\(([^)]+)\)$/)?.[1] as string;
+    expect((await t.store.getDrawing(id))?.strokes).toHaveLength(1);
+    expect(t.cards()).toHaveLength(2);
+    t.cleanup();
+  });
+
   test("a new idea saved from Notes lands on the Ideas view", async () => {
     window.localStorage.removeItem("keeps-labels");
     const t = await mountWithLabels([], []);

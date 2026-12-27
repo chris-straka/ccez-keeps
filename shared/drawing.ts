@@ -23,7 +23,7 @@ export interface Drawing {
 }
 
 export const DRAWING_LIMITS = {
-  maxStrokes: 200,
+  maxStrokes: 1000,
   maxPointsPerStroke: 2000,
   maxWidth: 100,
   maxColorLength: 32,

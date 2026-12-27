@@ -25,6 +25,15 @@ search bar; web: Ideas in the sidebar) and stay out of the Notes grid; a
 drawer label filter still shows them. mediaforge reads those notes daily through the read-only
 `GET /api/ideas` feed (contracts/api.md, docs/access.md).
 
+## Sketches
+
+Any note with a drawing in it, under **Sketches** (Android tab, web sidebar);
+it stays in Notes too. New there opens the drawing canvas.
+[ccez-launcher](https://github.com/chris-straka/ccez-launcher) sends what's
+drawn on the phone's home screen with the action
+`dev.cstraka.keeps.action.SKETCH`: the words it read as `EXTRA_TEXT`, the
+strokes as `dev.cstraka.keeps.EXTRA_STROKES` (UTF-8 JSON, contracts/data.md).
+
 ## Agents (`keeps` CLI)
 
 Agents read and clean up the owner's notes with `cli/keeps.ts`

@@ -21,7 +21,7 @@ class DrawingTest {
 
     @Test
     fun caps_rejectOversized() {
-        assertFalse(isDrawing(newDrawing(id = "d", strokes = List(201) { stroke() })))
+        assertFalse(isDrawing(newDrawing(id = "d", strokes = List(1001) { stroke() })))
         assertFalse(
             isDrawing(
                 newDrawing(
@@ -97,6 +97,36 @@ class DrawingTest {
             drawingRefs("hello\n![drawing](abc)\n![drawing](def) trailing\n![drawing](ghi)"),
         )
         assertEquals(emptyList(), drawingRefs("no markers **bold**"))
+    }
+
+    @Test
+    fun sketches_areNotesWithADrawing_andTheirWordsLeaveItOut() {
+        assertTrue(isSketchNote(Note(id = "n", body = "buy milk\n![drawing](a)")))
+        assertFalse(isSketchNote(Note(id = "n", body = "see ![drawing](a) inline")))
+        assertEquals("buy milk\nand eggs", bodyWords("buy milk\n![drawing](a)\nand eggs"))
+        assertEquals("", bodyWords("![drawing](a)"))
+        assertEquals("  as typed ", bodyWords("  as typed "))
+    }
+
+    @Test
+    fun splitDrawings_takesOnlyTheOnesAtTheEnd() {
+        val body = "one\n![drawing](a)\ntwo\n![drawing](b)\n![drawing](c)"
+        val (text, ids) = splitDrawings(body)
+        assertEquals("one\n![drawing](a)\ntwo", text)
+        assertEquals(listOf("b", "c"), ids)
+        assertEquals(body, joinDrawings(text, ids))
+        assertEquals("plain\n" to emptyList(), splitDrawings("plain\n"))
+        assertEquals("" to listOf("a"), splitDrawings("![drawing](a)"))
+        assertEquals("![drawing](a)", joinDrawings("", listOf("a")))
+    }
+
+    @Test
+    fun parseStrokes_takesADrawingAndNothingElse() {
+        val good = """[{"color":"#ffffff","width":4,"points":[{"x":0.1,"y":0.2},{"x":0.3,"y":0.4}]}]"""
+        assertEquals(listOf(stroke(width = 4.0, points = listOf(DrawingPoint(0.1, 0.2), DrawingPoint(0.3, 0.4)))), parseStrokes(good))
+        for (bad in listOf("", "[]", "{}", "nope", """[{"color":"#fff","width":0,"points":[]}]""")) {
+            assertEquals(null, parseStrokes(bad), bad)
+        }
     }
 
     @Test

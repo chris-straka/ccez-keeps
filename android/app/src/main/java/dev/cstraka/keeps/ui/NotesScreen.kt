@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Menu
@@ -110,6 +111,7 @@ import androidx.compose.ui.unit.dp
 import dev.cstraka.keeps.sync.Attachment
 import dev.cstraka.keeps.sync.ChecklistItem
 import dev.cstraka.keeps.sync.DrawingStroke
+import dev.cstraka.keeps.sync.drawingMarker
 import dev.cstraka.keeps.sync.Label
 import dev.cstraka.keeps.sync.Note
 import dev.cstraka.keeps.sync.SpanKind
@@ -250,6 +252,7 @@ fun NotesScreen(
     val context = LocalContext.current
     val dark = themeDark(theme)
     var settingsOpen by remember { mutableStateOf(false) }
+    var sketchOpen by remember { mutableStateOf(false) }
     /** The open note was tapped on its title (caret there), not its body. */
     var editAtTitle by remember { mutableStateOf(false) }
     // Label being renamed/deleted via drawer long-press; null hides.
@@ -328,6 +331,7 @@ fun NotesScreen(
                     for ((label, f, icon) in listOf(
                         Triple("Notes", NoteFilter.NOTES, Icons.Filled.Lightbulb),
                         Triple("Ideas", NoteFilter.IDEAS, Icons.Filled.TipsAndUpdates),
+                        Triple("Sketches", NoteFilter.SKETCHES, Icons.Filled.Draw),
                         Triple("Reminders", NoteFilter.REMINDERS, Icons.Filled.Notifications),
                         Triple("Archive", NoteFilter.ARCHIVE, Icons.Filled.Archive),
                         Triple("Trash", NoteFilter.TRASH, Icons.Filled.Delete),
@@ -437,19 +441,34 @@ fun NotesScreen(
                     AnimatedVisibility(
                         visible = state.filter == NoteFilter.NOTES ||
                             state.filter == NoteFilter.IDEAS ||
+                            state.filter == NoteFilter.SKETCHES ||
                             state.filter == NoteFilter.REMINDERS,
                         enter = fadeIn(tween(180)) + scaleIn(tween(180)),
                         exit = fadeOut(tween(150)) + scaleOut(tween(150)),
                     ) {
-                        // On the Ideas tab + captures an idea (voice first).
+                        // On the Ideas tab + captures an idea (voice first),
+                        // on Sketches it draws.
                         val ideas = state.filter == NoteFilter.IDEAS
+                        val sketches = state.filter == NoteFilter.SKETCHES
                         FloatingActionButton(onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            if (ideas) onIdea() else onComposerOpen(true)
+                            when {
+                                ideas -> onIdea()
+                                sketches -> sketchOpen = true
+                                else -> onComposerOpen(true)
+                            }
                         }) {
                             Icon(
-                                if (ideas) Icons.Filled.TipsAndUpdates else Icons.Filled.Add,
-                                contentDescription = if (ideas) "New idea" else "Take a note",
+                                when {
+                                    ideas -> Icons.Filled.TipsAndUpdates
+                                    sketches -> Icons.Filled.Draw
+                                    else -> Icons.Filled.Add
+                                },
+                                contentDescription = when {
+                                    ideas -> "New idea"
+                                    sketches -> "New sketch"
+                                    else -> "Take a note"
+                                },
                             )
                         }
                     }
@@ -460,7 +479,13 @@ fun NotesScreen(
                     value = state.query,
                     onValueChange = onQuery,
                     placeholder = {
-                        Text(if (state.filter == NoteFilter.IDEAS) "Search ideas" else "Search notes")
+                        Text(
+                            when (state.filter) {
+                                NoteFilter.IDEAS -> "Search ideas"
+                                NoteFilter.SKETCHES -> "Search sketches"
+                                else -> "Search notes"
+                            },
+                        )
                     },
                     leadingIcon = { Icon(Icons.Filled.Search, null) },
                     trailingIcon = if (state.query.isNotEmpty()) {
@@ -482,12 +507,12 @@ fun NotesScreen(
                         .onFocusChanged { searchFocused = it.isFocused }
                         .testTag("searchField"),
                 )
-                // Notes | Ideas: ideas get their own tab instead of mixing
-                // into the notes grid. Hidden on the other drawer views.
-                if (state.labelFilter == null &&
-                    (state.filter == NoteFilter.NOTES || state.filter == NoteFilter.IDEAS)
-                ) {
-                    val tabs = listOf(NoteFilter.NOTES to "Notes", NoteFilter.IDEAS to "Ideas")
+                // Notes | Ideas | Sketches: ideas get their own tab instead of
+                // mixing into the notes grid. Hidden on the other drawer views.
+                val tabs = listOf(
+                    NoteFilter.NOTES to "Notes", NoteFilter.IDEAS to "Ideas", NoteFilter.SKETCHES to "Sketches",
+                )
+                if (state.labelFilter == null && tabs.any { it.first == state.filter }) {
                     PrimaryTabRow(
                         selectedTabIndex = tabs.indexOfFirst { it.first == state.filter },
                         modifier = Modifier.fillMaxWidth(),
@@ -547,6 +572,7 @@ fun NotesScreen(
                                     when (state.filter) {
                                         NoteFilter.NOTES -> "No notes yet — tap + to take one."
                                         NoteFilter.IDEAS -> "No ideas yet — tap the bulb to say one."
+                                        NoteFilter.SKETCHES -> "No sketches yet."
                                         NoteFilter.REMINDERS -> "No upcoming reminders."
                                         NoteFilter.ARCHIVE -> "Nothing archived."
                                         NoteFilter.TRASH -> "Trash is empty."
@@ -639,6 +665,20 @@ fun NotesScreen(
             }
         }
 
+        if (sketchOpen) {
+            DrawingEditorDialog(
+                onDismiss = { sketchOpen = false },
+                onSave = { strokes ->
+                    if (strokes.isNotEmpty()) {
+                        val id = java.util.UUID.randomUUID().toString()
+                        onSaveDrawing(id, strokes)
+                        onCreate("", drawingMarker(id), emptyList(), null, null, null, emptyList())
+                    }
+                    sketchOpen = false
+                },
+            )
+        }
+
         if (composerOpen) {
             NoteDialog(
                 title = if (ideaLabelId != null) "New idea" else "Take a note…",
@@ -671,6 +711,7 @@ fun NotesScreen(
                 initialRepeat = note.repeat,
                 initialChecklist = note.checklist,
                 initialAttachments = note.attachments,
+                drawings = state.drawings,
                 startInBody = !editAtTitle,
                 allLabels = state.labels,
                 onCreateLabel = onCreateLabel,

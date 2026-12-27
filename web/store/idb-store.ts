@@ -7,6 +7,7 @@ import type { Drawing } from "../../shared/drawing.js";
 import { isDrawing } from "../../shared/drawing.js";
 import type { Note } from "../../shared/note.js";
 import { BaseStore } from "./base.js";
+import { sameTombstone } from "./types.js";
 import type { DrawingStore } from "./drawings.js";
 
 export const IDB_NAME = "ccez-keeps";
@@ -54,8 +55,12 @@ export class IdbStore extends BaseStore implements DrawingStore {
     await this.requireDb().put("notes", note);
   }
 
-  protected async dropRaw(id: string): Promise<void> {
-    await this.requireDb().delete("notes", id);
+  protected async dropRaw(expected: Note): Promise<boolean> {
+    const tx = this.requireDb().transaction("notes", "readwrite");
+    const matches = sameTombstone(await tx.store.get(expected.id), expected);
+    if (matches) await tx.store.delete(expected.id);
+    await tx.done;
+    return matches;
   }
 
   async getCursor(): Promise<number> {

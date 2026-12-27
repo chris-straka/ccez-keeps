@@ -8,6 +8,7 @@ import dev.cstraka.keeps.sync.Drawing
 import dev.cstraka.keeps.sync.DrawingStroke
 import dev.cstraka.keeps.sync.Label
 import dev.cstraka.keeps.sync.Note
+import dev.cstraka.keeps.sync.PendingNoteDelete
 import dev.cstraka.keeps.sync.newDrawing
 import dev.cstraka.keeps.sync.newLabel
 import dev.cstraka.keeps.sync.newNote
@@ -55,10 +56,9 @@ class LocalStore(
         return note
     }
 
-    suspend fun tombstone(id: String) {
-        val current = dao.all().firstOrNull { it.id == id }?.toNote() ?: return
-        put(current.copy(deleted = true, updatedAt = System.currentTimeMillis()))
-    }
+    suspend fun tombstone(id: String) = dao.tombstone(id)
+
+    suspend fun finishDelete(pending: PendingNoteDelete) = dao.finishDelete(pending)
 
     suspend fun dropLocal(id: String) = dao.dropLocal(id)
 

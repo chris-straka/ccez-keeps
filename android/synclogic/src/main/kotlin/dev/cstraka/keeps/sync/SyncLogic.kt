@@ -42,3 +42,24 @@ fun mergeNoteLists(a: List<Note>, b: List<Note>): List<Note> {
 /** Rows with updatedAt strictly greater than [since] (delta-pull cursor). */
 fun changedSince(notes: List<Note>, since: Long): List<Note> =
     notes.filter { it.updatedAt > since }
+
+/** The global push mark can advance past a deletion on an unrelated row. */
+class PendingNoteDelete(private val expected: Note) {
+    init { require(expected.deleted) }
+
+    val id get() = expected.id
+    private var pushed = false
+
+    fun needsPush(row: Note): Boolean = !pushed && row == expected
+
+    /** Called only after a successful response and merge. */
+    fun acknowledge(batch: List<Note>) {
+        if (expected in batch) pushed = true
+    }
+
+    fun shouldDrop(current: Note?): Boolean {
+        if (current != expected) return false
+        check(pushed) { "deleteForever: push failed, tombstone kept locally" }
+        return true
+    }
+}

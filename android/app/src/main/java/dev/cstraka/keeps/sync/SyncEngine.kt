@@ -10,10 +10,12 @@ import dev.cstraka.keeps.sync.Note
 import dev.cstraka.keeps.sync.mergeDrawingLists
 import dev.cstraka.keeps.sync.mergeLabelLists
 import dev.cstraka.keeps.sync.mergeNoteLists
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 sealed interface SyncStatus {
     data object Idle : SyncStatus
@@ -50,7 +52,7 @@ class SyncEngine(
         mutex.withLock { round() }
     }
 
-    private suspend fun round() {
+    private suspend fun round(deletion: PendingNoteDelete? = null) {
         if (!isOnline()) {
             _status.value = SyncStatus.Offline
             return
@@ -61,7 +63,7 @@ class SyncEngine(
             // stranded below the watermarks.
             var guard = 0
             do {
-                push()
+                push(deletion)
                 pull()
                 pushDrawings()
                 pullDrawings()
@@ -87,9 +89,9 @@ class SyncEngine(
         return store.allLabels().any { it.updatedAt > labelMark }
     }
 
-    private suspend fun push() {
+    private suspend fun push(deletion: PendingNoteDelete?) {
         val mark = store.getPushMark()
-        val dirty = store.all().filter { it.updatedAt > mark }
+        val dirty = store.all().filter { it.updatedAt > mark || deletion?.needsPush(it) == true }
         if (dirty.isEmpty()) return
         val since = store.getCursor()
         val res = api.push(dirty, since)
@@ -97,6 +99,7 @@ class SyncEngine(
         store.setCursor(res.cursor)
         val maxDirty = dirty.maxOf { it.updatedAt }
         store.setPushMark(maxOf(mark, maxDirty))
+        deletion?.acknowledge(dirty)
     }
 
     suspend fun pull() {
@@ -126,14 +129,16 @@ class SyncEngine(
     }
 
     /**
-     * Push the tombstone, then hard-drop the local row. Throws when offline
-     * so the note stays safely in Trash instead of vanishing unsynced.
+     * The UI calls on Main, but the API is blocking. A failed push leaves
+     * the tombstone in Trash. A concurrent restore wins over local cleanup.
      */
-    suspend fun deleteForever(id: String) {
-        if (!isOnline()) throw IllegalStateException("deleteForever: offline")
-        store.tombstone(id)
-        flush()
-        store.dropLocal(id)
+    suspend fun deleteForever(id: String) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            check(isOnline()) { "deleteForever: offline" }
+            val pending = PendingNoteDelete(store.tombstone(id) ?: return@withLock)
+            round(pending)
+            store.finishDelete(pending)
+        }
     }
 
     private suspend fun pushDrawings() {

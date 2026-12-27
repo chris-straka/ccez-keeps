@@ -13,7 +13,7 @@ import { mergeDrawingLists } from "../../shared/drawing-sync.js";
 import { isNote, type Note } from "../../shared/note.js";
 import { mergeNoteLists } from "../../shared/sync.js";
 import type { DrawingStore } from "./drawings.js";
-import type { FlushOptions, Store, SyncStatus } from "./types.js";
+import { sameTombstone, type FlushOptions, type Store, type SyncStatus } from "./types.js";
 
 export interface SyncDeps {
   fetchFn?: typeof fetch;
@@ -86,6 +86,8 @@ function readCursor(value: unknown): number | null {
 export class SyncEngine {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private flight: Promise<void> | undefined;
+  // A global push mark can advance past an unsent deletion on a different row.
+  private readonly pendingDeletes = new Set<Note>();
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private failures = 0;
   private onlineHandler: (() => void) | undefined;
@@ -210,7 +212,7 @@ export class SyncEngine {
   private async needsPush(): Promise<boolean> {
     const mark = await this.store.getPushMark();
     const rows = await this.store.all();
-    if (rows.some((n) => n.updatedAt > mark)) return true;
+    if (rows.some((n) => n.updatedAt > mark || this.pendingDelete(n))) return true;
     return this.needsDrawingsPush();
   }
 
@@ -286,10 +288,18 @@ export class SyncEngine {
     }
   }
 
+  private pendingDelete(row: Note): boolean {
+    if (!row.deleted) return false;
+    for (const expected of this.pendingDeletes) {
+      if (sameTombstone(row, expected)) return true;
+    }
+    return false;
+  }
+
   private async push(opts: FlushOptions = {}): Promise<void> {
     const mark = await this.store.getPushMark();
     const rows = await this.store.all();
-    const dirty = rows.filter((n) => n.updatedAt > mark);
+    const dirty = rows.filter((n) => n.updatedAt > mark || this.pendingDelete(n));
     if (dirty.length === 0) return;
     const since = await this.store.getCursor();
     const res = await this.fetchFn("/api/notes/sync", {
@@ -315,6 +325,9 @@ export class SyncEngine {
     // and be re-pushed once with identical content — idempotent.)
     const maxDirty = dirty.reduce((m, n) => Math.max(m, n.updatedAt), mark);
     await this.store.setPushMark(maxDirty);
+    for (const expected of this.pendingDeletes) {
+      if (dirty.some((n) => sameTombstone(n, expected))) this.pendingDeletes.delete(expected);
+    }
   }
 
   async pull(opts: FlushOptions = {}): Promise<void> {
@@ -403,11 +416,6 @@ export class SyncEngine {
     }
   }
 
-  /**
-   * Push the tombstone, then hard-drop the local row. Throws when offline
-   * or when the push fails, so the note stays safely in Trash instead of
-   * vanishing unsynced (flush() reports failures via status, not throws).
-   */
   /** A title for a note's text from the Worker (worker/title.ts); null
    * offline, on any failure, or when titles are off there. */
   async titleFor(text: string): Promise<string | null> {
@@ -426,14 +434,22 @@ export class SyncEngine {
     }
   }
 
+  /** Drop only the acknowledged tombstone, even if flush pulled a newer edit. */
   async deleteForever(id: string): Promise<void> {
     if (!this.isOnline()) throw new Error("deleteForever: offline");
-    await this.store.tombstone(id);
-    const tombstoned = await this.store.get(id);
-    await this.flush();
-    if (tombstoned && (await this.store.getPushMark()) < tombstoned.updatedAt) {
-      throw new Error("deleteForever: push failed, tombstone kept locally");
+    const expected = await this.store.tombstone(id);
+    if (!expected) return;
+    this.pendingDeletes.add(expected);
+    try {
+      await this.flush();
+      // flush reports failures via status, so check this specific write.
+      if (this.pendingDeletes.has(expected)) {
+        if (!sameTombstone(await this.store.get(id), expected)) return;
+        throw new Error("deleteForever: push failed, tombstone kept locally");
+      }
+      await this.store.dropLocal(expected);
+    } finally {
+      this.pendingDeletes.delete(expected);
     }
-    await this.store.dropLocal(id);
   }
 }

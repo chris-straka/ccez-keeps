@@ -14,6 +14,32 @@ private fun base(
 class SyncLogicTest {
 
     @Test
+    fun permanentDeleteRequiresTheExactTombstoneInASuccessfulPush() {
+        val deleted = base(deleted = true)
+        val pending = PendingNoteDelete(deleted)
+        val unrelated = deleted.copy(id = "other", updatedAt = 9999)
+        pending.acknowledge(listOf(unrelated, deleted.copy(body = "other version")))
+        assertTrue(pending.needsPush(deleted))
+        assertFailsWith<IllegalStateException> { pending.shouldDrop(deleted) }
+        pending.acknowledge(listOf(unrelated, deleted.copy()))
+        assertEquals(false, pending.needsPush(deleted))
+        assertTrue(pending.shouldDrop(deleted))
+    }
+
+    @Test
+    fun permanentDeletePreservesAConcurrentRestoreOrEdit() {
+        val deleted = base(deleted = true)
+        val pending = PendingNoteDelete(deleted)
+        val restored = deleted.copy(deleted = false, updatedAt = deleted.updatedAt + 1)
+        assertEquals(false, pending.shouldDrop(restored))
+        pending.acknowledge(listOf(deleted))
+        assertEquals(false, pending.shouldDrop(pickWinner(deleted, restored)))
+        assertEquals(false, pending.shouldDrop(deleted.copy(body = "concurrent edit")))
+        assertEquals(false, pending.shouldDrop(deleted.copy(deleted = false)))
+        assertEquals(false, pending.shouldDrop(null))
+    }
+
+    @Test
     fun pickWinner_newerUpdatedAtWinsEitherSide() {
         val old = base(body = "old", updatedAt = 100L)
         val new = base(body = "new", updatedAt = 200L)

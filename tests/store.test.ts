@@ -37,6 +37,28 @@ function suite(name: string, make: () => Store) {
       expect(await store.get("missing")).toBeUndefined();
     });
 
+    test("local cleanup only removes the exact pushed tombstone", async () => {
+      await store.put(note({ id: "1" }));
+      const expected = (await store.tombstone("1"))!;
+      const restored = { ...expected, deleted: false, updatedAt: expected.updatedAt + 1 };
+      const changed = { ...expected, body: "changed at the same time" };
+      let notifications = 0;
+      const unsub = store.subscribe(() => notifications++);
+      for (const current of [restored, changed]) {
+        await store.put(current);
+        notifications = 0;
+        await store.dropLocal(expected);
+        expect(await store.get("1")).toEqual(current);
+        expect(notifications).toBe(0);
+      }
+      await store.put(expected);
+      notifications = 0;
+      await store.dropLocal(expected);
+      expect(await store.get("1")).toBeUndefined();
+      expect(notifications).toBe(1);
+      unsub();
+    });
+
     test("views split notes/archive/trash; pinned first", async () => {
       await store.put(note({ id: "1", updatedAt: 100 }));
       await store.put(note({ id: "2", archived: true, updatedAt: 200 }));

@@ -432,8 +432,44 @@ describe("SyncEngine", () => {
     offlineEngine.destroy();
   });
 
+  test("deleteForever preserves a newer restore after the sync cursor advances", async () => {
+    const restored = note({ id: "1", body: "restored", updatedAt: Date.now() + 60_000 });
+    const server = makeServer([restored]);
+    const store = new MemoryStore([note({ id: "1", deleted: true })]);
+    const engine = new SyncEngine(store, { fetchFn: server.fetchFn, online: () => true });
+    await engine.deleteForever("1");
+    await engine.flush();
+    expect(await store.get("1")).toEqual(restored);
+    expect(await store.getCursor()).toBe(server.seq());
+    engine.destroy();
+  });
+
+  test("deleteForever cannot erase a note only present on the server", async () => {
+    const restored = note({ id: "1", body: "restored" });
+    const server = makeServer([restored]);
+    const store = new MemoryStore();
+    const engine = new SyncEngine(store, { fetchFn: server.fetchFn, online: () => true });
+    await engine.deleteForever("1");
+    await engine.flush();
+    expect(await store.get("1")).toEqual(restored);
+    engine.destroy();
+  });
+
+  test("deleteForever still sends the deletion if a different note advanced the push mark", async () => {
+    const server = makeServer();
+    const store = new MemoryStore([note({ id: "1", deleted: true })]);
+    await store.setPushMark(Date.now() + 60_000);
+    const engine = new SyncEngine(store, { fetchFn: server.fetchFn, online: () => true });
+    await engine.deleteForever("1");
+    expect(server.rows().get("1")?.deleted).toBe(true);
+    expect(await store.get("1")).toBeUndefined();
+    engine.destroy();
+  });
+
   test("deleteForever keeps the tombstone when the push fails", async () => {
     const store = new MemoryStore([note({ id: "1", updatedAt: 100 })]);
+    // An unrelated row may have been pushed from a clock ahead of ours.
+    await store.setPushMark(Date.now() + 60_000);
     const engine = new SyncEngine(store, {
       fetchFn: (async () =>
         new Response("boom", { status: 500 })) as unknown as typeof fetch,

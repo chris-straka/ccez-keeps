@@ -2,13 +2,15 @@
 // MemoryStore in tests); IdbStore is the prod implementation.
 // Rule: put() stores exactly what it is given (caller stamps updatedAt);
 // remove()/restore() stamp a fresh updatedAt themselves.
-import type { Note } from "../../shared/note.js";
+import { isSketchNote, type Note } from "../../shared/note.js";
 
 export type NoteView =
   | "notes"
   // Live notes like "notes"; the app keeps only those labelled Ideas here
   // and leaves them out of "notes" (the store doesn't know labels).
   | "ideas"
+  // Live notes with a drawing in them (they stay in "notes" too).
+  | "sketches"
   | "archive"
   | "trash"
   | "reminders"
@@ -27,6 +29,7 @@ export function inView(note: Note, view: NoteView): boolean {
   if (note.deleted) return false;
   // Agenda spans notes + archive: a firing reminder must not hide.
   if (view === "reminders") return note.reminderAt !== null && note.reminderAt !== undefined;
+  if (view === "sketches" && !isSketchNote(note)) return false;
   return view === "archive" ? note.archived : !note.archived;
 }
 

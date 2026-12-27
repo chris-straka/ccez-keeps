@@ -131,7 +131,7 @@ private fun ConfigList(
             }
             items(notes, key = { it.id }) { note ->
                 TargetRow(
-                    label = note.title.ifBlank { note.body.lineSequence().firstOrNull().orEmpty() }
+                    label = dev.cstraka.keeps.sync.widgetRowTitle(note)
                         .ifBlank { "Untitled" },
                     selected = current == note.id,
                     onClick = { onPick(note.id) },

@@ -20,7 +20,7 @@ Table `drawings(id TEXT PK, strokes TEXT JSON, updatedAt INT, deleted INT,
 seq INT)` via Drizzle `db/schema.ts`; dissemination cursor is a separate
 `_draw_seq` counter (same delete+reinsert minting as notes). A drawing is
 `{ id, strokes: [{ color, width, points: [{x, y}] }], updatedAt, deleted }`
-with points normalized 0..1; caps: 200 strokes, 2000 points per stroke,
+with points normalized 0..1; caps: 1000 strokes, 2000 points per stroke,
 `0 < width <= 100`, color at most 32 chars. Notes attach drawings with a
 full-line `![drawing](id)` marker in `body`; each client resolves the id to
 strokes and paints its own canvas. Deleted notes leave orphan drawings

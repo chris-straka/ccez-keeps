@@ -26,6 +26,9 @@ import dev.cstraka.keeps.sync.NoteLimits
 import dev.cstraka.keeps.sync.ReminderWorker
 import dev.cstraka.keeps.sync.isAgendaNote
 import dev.cstraka.keeps.sync.isNote
+import dev.cstraka.keeps.sync.isSketchNote
+import dev.cstraka.keeps.sync.joinDrawings
+import dev.cstraka.keeps.sync.bodyWords
 import dev.cstraka.keeps.sync.mergeImportNotes
 import dev.cstraka.keeps.sync.parseExport
 import dev.cstraka.keeps.sync.sortAgenda
@@ -44,8 +47,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** IDEAS is the Notes tab's sibling: live notes labelled Ideas, kept out of NOTES. */
-enum class NoteFilter { NOTES, IDEAS, REMINDERS, ARCHIVE, TRASH }
+/**
+ * IDEAS and SKETCHES are the Notes tab's siblings. Ideas are live notes
+ * labelled Ideas, kept out of NOTES; sketches are the live notes with a
+ * drawing in them, wherever else they show.
+ */
+enum class NoteFilter { NOTES, IDEAS, SKETCHES, REMINDERS, ARCHIVE, TRASH }
 
 /** Everything the editor can change, saved as one write (see [NotesViewModel.save]). */
 data class NoteEdit(
@@ -141,6 +148,19 @@ class NotesViewModel(
         _composerOpen.value = true
     }
 
+    /** A drawing sent over by another app, with the words read off it: a note on the Sketches tab. */
+    fun saveSketch(words: String, strokes: List<DrawingStroke>, onSaved: () -> Unit = {}) = viewModelScope.launch {
+        val id = java.util.UUID.randomUUID().toString()
+        store.createDrawing(id, strokes)
+        val note = store.create("", joinDrawings(words.trim().take(100_000 - 100), listOf(id)))
+        touch()
+        filter.value = NoteFilter.SKETCHES
+        labelFilter.value = null
+        query.value = ""
+        onSaved()
+        nameNote(note.id, null)
+    }
+
     /** Land on the Ideas tab, where a just-captured idea shows up. */
     private fun showIdeas() {
         filter.value = NoteFilter.IDEAS
@@ -195,6 +215,7 @@ class NotesViewModel(
                 NoteFilter.NOTES -> !note.archived && !note.deleted &&
                     (lf != null || !isIdeaNote(note, ideasIds))
                 NoteFilter.IDEAS -> !note.archived && !note.deleted && isIdeaNote(note, ideasIds)
+                NoteFilter.SKETCHES -> !note.archived && !note.deleted && isSketchNote(note)
                 NoteFilter.REMINDERS -> isAgendaNote(note)
                 NoteFilter.ARCHIVE -> note.archived && !note.deleted
                 NoteFilter.TRASH -> note.deleted
@@ -268,9 +289,9 @@ class NotesViewModel(
         nameNote(note.id, null)
     }
 
-    /** A note's words: its checklist rows, else its body (what a title names). */
+    /** A note's words: its checklist rows, else its body less any drawings (what a title names). */
     private fun noteText(note: Note): String =
-        note.checklist?.takeIf { it.isNotEmpty() }?.joinToString("\n") { it.text } ?: note.body
+        note.checklist?.takeIf { it.isNotEmpty() }?.joinToString("\n") { it.text } ?: bodyWords(note.body)
 
     /**
      * Titles name themselves (owner, 2026-11-10): after a save, a note whose

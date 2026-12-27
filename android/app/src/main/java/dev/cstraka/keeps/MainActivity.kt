@@ -18,6 +18,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import dev.cstraka.keeps.sync.exportNotes
+import dev.cstraka.keeps.sync.parseStrokes
 import dev.cstraka.keeps.ui.EnrollScreen
 import kotlinx.coroutines.launch
 import dev.cstraka.keeps.ui.EnrollViewModel
@@ -137,6 +138,7 @@ class MainActivity : ComponentActivity() {
         handleDeepLink(intent)
         handleComposeExtra(intent)
         handleSharedText(intent)
+        handleSketch(intent)
         handleUpdateExtra(intent)
         if (app.updater.takeResume()) restoreScreen()
         if (app.authStore.isEnrolled && savedInstanceState == null) askNotificationsOnce()
@@ -225,6 +227,7 @@ class MainActivity : ComponentActivity() {
         handleDeepLink(intent)
         handleComposeExtra(intent)
         handleSharedText(intent)
+        handleSketch(intent)
         handleUpdateExtra(intent)
     }
 
@@ -274,6 +277,24 @@ class MainActivity : ComponentActivity() {
         intent.action = null
         if (!app.authStore.isEnrolled) return
         notesModel.importShared(text)
+    }
+
+    /** A drawing from the launcher's home, with the words read off it. Consumed once. */
+    private fun handleSketch(intent: Intent?) {
+        if (intent?.action != ACTION_SKETCH) return
+        val json = intent.getByteArrayExtra(EXTRA_STROKES)?.decodeToString()
+        val words = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+        intent.removeExtra(EXTRA_STROKES)
+        intent.action = null
+        if (!app.authStore.isEnrolled) return
+        val strokes = json?.let(::parseStrokes)
+        if (strokes == null) {
+            Toast.makeText(this, "Couldn't read that sketch", Toast.LENGTH_SHORT).show()
+            return
+        }
+        notesModel.saveSketch(words, strokes) {
+            Toast.makeText(this, "Sketch saved", Toast.LENGTH_SHORT).show()
+        }
     }
 
     /** Backup JSON through the system share sheet (same shape as web export). */
@@ -326,6 +347,10 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_NOTE_ID = "dev.cstraka.keeps.EXTRA_NOTE_ID"
         /** Launcher shortcut + widget: capture an idea (voice first). */
         const val ACTION_IDEA = "dev.cstraka.keeps.action.IDEA"
+        /** ccez-launcher: a drawing as a note. EXTRA_TEXT has its words, [EXTRA_STROKES] the strokes. */
+        const val ACTION_SKETCH = "dev.cstraka.keeps.action.SKETCH"
+        /** UTF-8 JSON, the `strokes` of a drawing (contracts/data.md). Bytes: half a string's size in the intent. */
+        const val EXTRA_STROKES = "dev.cstraka.keeps.EXTRA_STROKES"
         /** Update notification: open "install unknown apps" from here. */
         const val EXTRA_ALLOW_INSTALLS = "dev.cstraka.keeps.EXTRA_ALLOW_INSTALLS"
     }

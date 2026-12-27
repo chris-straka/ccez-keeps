@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.cstraka.keeps.sync.Label
 import dev.cstraka.keeps.sync.Note
@@ -18,7 +20,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Notes | Ideas tabs: ideas live in their own tab, + there captures an idea. */
+/** Notes | Ideas | Sketches tabs: + captures an idea on Ideas and draws on Sketches. */
 @RunWith(AndroidJUnit4::class)
 class IdeasTabUiTest {
 
@@ -34,6 +36,8 @@ class IdeasTabUiTest {
         onFilter: (NoteFilter) -> Unit = {},
         onIdea: () -> Unit = {},
         onComposerOpen: (Boolean) -> Unit = {},
+        onCreate: (String) -> Unit = {},
+        onSaveDrawing: (String) -> Unit = {},
     ) {
         compose.setContent {
             NotesScreen(
@@ -44,13 +48,13 @@ class IdeasTabUiTest {
                 deviceName = "test",
                 onQuery = {},
                 onFilter = onFilter,
-                onCreate = { _, _, _, _, _, _, _ -> },
+                onCreate = { _, body, _, _, _, _, _ -> onCreate(body) },
                 onComposerOpen = onComposerOpen,
                 onIdea = onIdea,
                 onOpenEditor = {},
                 onCloseEditor = {},
                 onSave = { _, _ -> },
-                onSaveDrawing = { _, _ -> },
+                onSaveDrawing = { id, _ -> onSaveDrawing(id) },
                 onPin = {},
                 onArchive = {},
                 onTrash = {},
@@ -94,6 +98,20 @@ class IdeasTabUiTest {
         assertTrue(composer)
         compose.onNodeWithTag("Tab-Ideas").performClick()
         assertEquals(NoteFilter.IDEAS, picked)
+    }
+
+    @Test
+    fun sketchesTab_plusDrawsANote() {
+        var body: String? = null
+        var drawn: String? = null
+        screen(NoteFilter.SKETCHES, onCreate = { body = it }, onSaveDrawing = { drawn = it })
+        compose.onNodeWithTag("Tab-Sketches").assertIsSelected()
+        compose.onNodeWithContentDescription("New sketch").performClick()
+        compose.onNodeWithTag("draw-canvas").performTouchInput { swipeUp() }
+        compose.onNodeWithTag("drawing-save").performClick()
+        assertTrue(drawn != null)
+        assertEquals("![drawing]($drawn)", body)
+        compose.onNodeWithTag("draw-canvas").assertDoesNotExist()
     }
 
     @Test

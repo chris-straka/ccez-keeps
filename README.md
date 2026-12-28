@@ -180,7 +180,10 @@ Native Kotlin app, same sync contract. See [plan-android.md](plan-android.md).
 - Release signing (keys never committed):
   `KEEPS_KEYSTORE_PATH`, `KEEPS_KEYSTORE_PASSWORD`, `KEEPS_KEY_ALIAS`,
   `KEEPS_KEY_PASSWORD`, then `./gradlew :app:bundleRelease`. Without
-  them the release build is debug-signed for side-loading.
+  them a local release build uses the debug key. CI requires the release key.
+- A version tag publishes the signed APK and checksum as soon as Android
+  passes its checks. [Mac downloads](docs/desktop.md#release) follow on
+  the same release. A Mac build failure leaves the APK available.
 - Play Store assets live in `android/store/` (listing copy, 512 icon,
   feature graphic, 4 real emulator screenshots, console checklist).
 

@@ -71,11 +71,15 @@ can prove what the window shows.
 
 ## Release
 
-Push a `v*` tag (release.yml): the APK leg and two Mac legs (Apple
-silicon, Intel) build in parallel and the tail job attaches
-`Keeps-macos-{apple-silicon,intel}.dmg`, the `.app.tar.gz` + `.sig`
-updater tarballs and `latest.json` next to the APK. The tag is the
-version (`tauri build --config '{"version": …}'`).
+Pushing a version tag starts Android, Apple silicon and Intel builds in
+parallel. Android publishes its signed APK and checksum as soon as they
+pass verification. That release carries the previous `latest.json`, whose
+URLs still point to the working Mac downloads.
+
+The Mac job attaches both disk images, updater archives and signatures to
+that same release. It checks all six files before replacing `latest.json`.
+If a Mac build fails, rerun the failed jobs. Android stays available.
+Cleanup keeps the previous Android release and the Mac version it references.
 
 ## First install on a Mac
 

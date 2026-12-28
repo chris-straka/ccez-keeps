@@ -36,6 +36,8 @@ export function inView(note: Note, view: NoteView): boolean {
 export type SyncStatus = "idle" | "syncing" | "offline" | "error" | "auth" | "failed";
 
 export interface FlushOptions {
+  /** Local edits and reconnects need only the changes returned by the write. */
+  pushOnly?: boolean;
   /**
    * Fire-and-forget for tab hide/close: the request outlives the page.
    * Cursor/marks still advance only on success, so a killed request

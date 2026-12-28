@@ -53,7 +53,7 @@ class EnrollViewModel(
                     api.exchange(code, deviceName.value.take(120))
                 }
                 auth.saveEnrollment(res.deviceId, res.token, deviceName.value.take(120))
-                SyncWorker.scheduleNow(activity)
+                SyncWorker.refresh(activity)
                 onDone()
             } catch (e: ApiException) {
                 android.util.Log.w("KeepsEnroll", "exchange HTTP ${e.status}", e)

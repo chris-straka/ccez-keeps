@@ -85,6 +85,9 @@ function makeServer(seed: Note[] = []) {
       );
       return Response.json({ applied, deltas, cursor: seq });
     }
+    if (u.pathname === "/api/drawings/sync" && init?.method === "POST") {
+      return Response.json({ applied: 1, deltas: [], cursor: 1 });
+    }
     return new Response("not found", { status: 404 });
   }) as unknown as typeof fetch;
 
@@ -202,7 +205,7 @@ describe("SyncEngine", () => {
       retryMaxMs: 40,
       onStatus: (s) => statuses.push(s),
     });
-    await engine.flush();
+    await engine.flush({ pushOnly: true });
     expect(statuses).toContain("error");
     const deadline = Date.now() + 2000;
     while ((await store.getCursor()) === 0 && Date.now() < deadline) {
@@ -213,10 +216,11 @@ describe("SyncEngine", () => {
       await new Promise((r) => setTimeout(r, 10));
     }
     expect(statuses[statuses.length - 1]).toBe("idle");
+    expect(server.requests.map((r) => r.method)).toEqual(["POST"]);
     engine.destroy();
   });
 
-  test("401 polls at the cap instead of hot-retrying", async () => {
+  test("401 waits for user action even after the retry interval", async () => {
     let calls = 0;
     const statuses: SyncStatus[] = [];
     const store = new MemoryStore([note({ id: "1", updatedAt: 100 })]);
@@ -227,7 +231,7 @@ describe("SyncEngine", () => {
       }) as unknown as typeof fetch,
       online: () => true,
       retryBaseMs: 10,
-      retryMaxMs: 10_000,
+      retryMaxMs: 20,
       onStatus: (s) => statuses.push(s),
     });
     await engine.flush();
@@ -296,7 +300,7 @@ describe("SyncEngine", () => {
     engine.destroy();
   });
 
-  test("auth slow-poll stops after max attempts too", async () => {
+  test("returning after an expired login retries the pending edit", async () => {
     let calls = 0;
     const statuses: SyncStatus[] = [];
     const store = new MemoryStore([note({ id: "1", updatedAt: 100 })]);
@@ -312,10 +316,7 @@ describe("SyncEngine", () => {
       onStatus: (s) => statuses.push(s),
     });
     await engine.flush();
-    const deadline = Date.now() + 2000;
-    while (calls < 2 && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 10));
-    }
+    await engine.flush();
     expect(calls).toBe(2);
     expect(statuses[statuses.length - 1]).toBe("auth");
     await new Promise((r) => setTimeout(r, 100));
@@ -350,8 +351,9 @@ describe("SyncEngine", () => {
     engine.schedulePush();
     engine.schedulePush();
     await new Promise((r) => setTimeout(r, 60));
-    await engine.flush(); // settle; must not push again
+    await engine.flush({ pushOnly: true }); // settle; must not push again
     expect(requests.filter((r) => r.method === "POST").length).toBe(1);
+    expect(requests.filter((r) => r.method === "GET")).toHaveLength(0);
     engine.destroy();
   });
 
@@ -572,8 +574,21 @@ describe("SyncEngine", () => {
       deleted: false,
     });
     await engine.flush({ keepalive: true });
-    expect(requests.length).toBeGreaterThan(0);
+    expect(requests.map((r) => r.method)).toEqual(["POST", "POST"]);
     expect(requests.every((r) => r.keepalive === true)).toBe(true);
+    requests.length = 0;
+    await engine.flush({ keepalive: true });
+    await engine.flush({ pushOnly: true });
+    expect(requests).toHaveLength(0);
+    engine.destroy();
+  });
+
+  test("a quick return during upload still refreshes exactly once", async () => {
+    const { requests, fetchFn } = makeServer();
+    const store = new MemoryStore([note({ id: "1", updatedAt: 100 })]);
+    const engine = new SyncEngine(store, { fetchFn, online: () => true });
+    await Promise.all([engine.flush({ keepalive: true }), engine.flush(), engine.flush()]);
+    expect(requests.map((r) => r.method)).toEqual(["POST", "GET"]);
     engine.destroy();
   });
 
@@ -637,9 +652,8 @@ describe("SyncEngine", () => {
       const engine = new SyncEngine(store, { fetchFn, online: () => true });
       expect(visibilityHandler).toBeDefined();
       visibilityHandler!();
-      // Joins the hide flight; must settle it, not start a second round.
-      await engine.flush();
-      expect(requests.length).toBeGreaterThan(0);
+      await engine.flush({ keepalive: true });
+      expect(requests.map((r) => r.method)).toEqual(["POST"]);
       expect(requests.every((r) => r.keepalive === true)).toBe(true);
       engine.destroy();
     } finally {

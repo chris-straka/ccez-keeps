@@ -461,7 +461,7 @@ class NotesViewModel(
         }
     }
 
-    fun syncNow() = viewModelScope.launch { touch() }
+    fun syncNow() = SyncWorker.refresh(app)
 
     fun clearSettingsMessage() { _settingsMessage.value = null }
 

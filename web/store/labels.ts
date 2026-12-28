@@ -14,14 +14,22 @@ export interface LabelsDeps {
 
 const STORAGE_KEY = "keeps-labels";
 
-function loadPersisted(): Map<string, Label> {
+function loadPersisted(pending: Set<string>): Map<string, Label> {
   try {
     const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
     if (!raw) return new Map();
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return new Map();
-    const valid = parsed.filter(isLabel);
-    return new Map(valid.map((l) => [l.id, l]));
+    const rows = new Map<string, Label>();
+    for (const row of parsed) {
+      if (!isLabel(row)) continue;
+      // Old caches can contain unsent edits. Replay them once. Keep the
+      // acknowledgement local, outside the label sent to the server.
+      const { synced, ...label } = row as Label & { synced?: boolean };
+      if (synced !== true) pending.add(label.id);
+      rows.set(label.id, label);
+    }
+    return rows;
   } catch {
     return new Map();
   }
@@ -37,14 +45,13 @@ function newId(): string {
 
 export class LabelsStore {
   private rows = new Map<string, Label>();
+  private readonly pending = new Set<string>();
+  private refreshing: Promise<void> | undefined;
   private cursor = 0;
   private listeners = new Set<() => void>();
 
   constructor(private readonly deps: LabelsDeps = {}) {
-    // Rows lived in memory only: a tab closed before the fire-and-forget
-    // push landed lost the write. Persist every mutation so a reload
-    // re-pushes it (push sends all rows, idempotent).
-    this.rows = loadPersisted();
+    this.rows = loadPersisted(this.pending);
     // Page-lifetime listeners (never removed): push on hide/close so a
     // label edit made seconds before leaving still uploads, and pull on
     // return so other devices' labels show without a reload.
@@ -55,6 +62,9 @@ export class LabelsStore {
       });
     }
     if (typeof window !== "undefined") {
+      window.addEventListener("online", () => {
+        void this.push().catch(() => {});
+      });
       window.addEventListener("pagehide", () => {
         void this.flush({ keepalive: true }).catch(() => {});
       });
@@ -66,7 +76,8 @@ export class LabelsStore {
 
   private persist(): void {
     try {
-      globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify([...this.rows.values()]));
+      const rows = [...this.rows.values()].map((row) => ({ ...row, synced: !this.pending.has(row.id) }));
+      globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(rows));
     } catch {
       // Storage is a nicety; the server remains the source of truth.
     }
@@ -106,6 +117,7 @@ export class LabelsStore {
   put(label: Label): void {
     if (!isLabel(label)) throw new Error("LabelsStore.put: not a Label");
     this.rows.set(label.id, label);
+    this.pending.add(label.id);
     this.persist();
     this.notify();
   }
@@ -120,10 +132,8 @@ export class LabelsStore {
       updatedAt: Date.now(),
       deleted: false,
     };
-    this.rows.set(label.id, label);
-    this.persist();
-    this.notify();
-    void this.flush().catch(() => {});
+    this.put(label);
+    void this.push().catch(() => {});
     return label;
   }
 
@@ -132,29 +142,28 @@ export class LabelsStore {
     if (trimmed.length === 0) throw new Error("LabelsStore.rename: empty name");
     const current = this.rows.get(id);
     if (!current || current.deleted) return;
-    this.rows.set(id, { ...current, name: trimmed, updatedAt: Date.now() });
-    this.persist();
-    this.notify();
-    void this.flush().catch(() => {});
+    this.put({ ...current, name: trimmed, updatedAt: Date.now() });
+    void this.push().catch(() => {});
   }
 
   remove(id: string): void {
     const current = this.rows.get(id);
     if (!current || current.deleted) return;
-    this.rows.set(id, { ...current, deleted: true, updatedAt: Date.now() });
-    this.persist();
-    this.notify();
-    void this.flush().catch(() => {});
+    this.put({ ...current, deleted: true, updatedAt: Date.now() });
+    void this.push().catch(() => {});
   }
 
-  /** Push everything, then pull. Small row count; idempotent. */
-  async flush(opts: FlushOptions = {}): Promise<void> {
-    await this.push(opts);
-    await this.pull(opts);
+  /** A tab can regain focus and visibility in the same turn. */
+  flush(opts: FlushOptions = {}): Promise<void> {
+    if (opts.keepalive || opts.pushOnly) return this.push(opts);
+    this.refreshing ??= this.push(opts).then(() => this.pull(opts)).finally(() => {
+      this.refreshing = undefined;
+    });
+    return this.refreshing;
   }
 
   private async push(opts: FlushOptions = {}): Promise<void> {
-    const rows = [...this.rows.values()];
+    const rows = [...this.rows.values()].filter((row) => this.pending.has(row.id));
     if (rows.length === 0) return;
     const res = await this.fetchImpl("/api/labels/sync", {
       method: "POST",
@@ -171,8 +180,12 @@ export class LabelsStore {
     if (!Array.isArray(body.deltas) || typeof body.cursor !== "number") {
       throw new Error("labels push: bad response shape");
     }
+    for (const row of rows) {
+      if (this.rows.get(row.id) === row) this.pending.delete(row.id);
+    }
     this.applyDeltas(body.deltas);
-    this.cursor = body.cursor;
+    this.cursor = Math.max(this.cursor, body.cursor);
+    this.persist();
   }
 
   async pull(opts: FlushOptions = {}): Promise<void> {
@@ -185,7 +198,7 @@ export class LabelsStore {
       throw new Error("labels pull: bad response shape");
     }
     this.applyDeltas(body.labels);
-    this.cursor = body.cursor;
+    this.cursor = Math.max(this.cursor, body.cursor);
   }
 
   private applyDeltas(deltas: unknown): void {

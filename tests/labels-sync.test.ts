@@ -86,6 +86,26 @@ function stubHiddenPage() {
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 describe("LabelsStore", () => {
+  test("an older cache replays once and a newer edit survives its acknowledgement", async () => {
+    const storage = stubStorage();
+    try {
+      const legacy = { id: "1", name: "Home", color: "default", updatedAt: 1, deleted: false };
+      storage.backing.set("keeps-labels", JSON.stringify([legacy]));
+      const { requests, fetchFn } = makeFetch();
+      const store = new LabelsStore({ fetchFn });
+      const first = store.flush({ pushOnly: true });
+      store.put({ ...legacy, name: "Work", updatedAt: 2 });
+      await first;
+      await new LabelsStore({ fetchFn }).flush({ pushOnly: true });
+      await new LabelsStore({ fetchFn }).flush({ pushOnly: true });
+      expect(requests.map((r) => r.method)).toEqual(["POST", "POST"]);
+      expect(requests[0]?.body).toMatchObject({ upserts: [legacy] });
+      expect(requests[1]?.body).toMatchObject({ upserts: [{ name: "Work" }] });
+    } finally {
+      storage.restore();
+    }
+  });
+
   test("mutations persist; a new store reloads them", async () => {
     const storage = stubStorage();
     try {
@@ -100,14 +120,48 @@ describe("LabelsStore", () => {
     }
   });
 
+  test("acknowledged labels do not upload again on hide or reload", async () => {
+    const storage = stubStorage();
+    try {
+      const { requests, fetchFn } = makeFetch();
+      const store = new LabelsStore({ fetchFn });
+      store.create("Work");
+      await tick();
+      expect(requests.map((r) => r.method)).toEqual(["POST"]);
+      requests.length = 0;
+      await store.flush({ keepalive: true });
+      expect(requests).toHaveLength(0);
+      const reopened = new LabelsStore({ fetchFn });
+      await Promise.all([reopened.flush(), reopened.flush()]);
+      expect(requests.map((r) => r.method)).toEqual(["GET"]);
+    } finally {
+      storage.restore();
+    }
+  });
+
+  test("a disconnected edit persists for the next upload", async () => {
+    const storage = stubStorage();
+    try {
+      const store = new LabelsStore({ fetchFn: (async () => new Response("", { status: 503 })) as unknown as typeof fetch });
+      store.create("Home");
+      await tick();
+      const { requests, fetchFn } = makeFetch();
+      const reopened = new LabelsStore({ fetchFn });
+      await reopened.flush({ pushOnly: true });
+      expect(requests.map((r) => r.method)).toEqual(["POST"]);
+      expect(requests[0]?.body).toMatchObject({ upserts: [{ name: "Home" }] });
+      expect(JSON.stringify(requests[0]?.body)).not.toContain("synced");
+    } finally {
+      storage.restore();
+    }
+  });
+
   test("flush({ keepalive: true }) marks every request keepalive", async () => {
     const { requests, fetchFn } = makeFetch();
     const store = new LabelsStore({ fetchFn });
-    store.create("Work");
-    await tick(); // let the eager write-flush land, then measure only ours
-    requests.length = 0;
+    store.put({ id: "work", name: "Work", color: "default", updatedAt: 1, deleted: false });
     await store.flush({ keepalive: true });
-    expect(requests.length).toBeGreaterThan(0);
+    expect(requests.map((r) => r.method)).toEqual(["POST"]);
     expect(requests.every((r) => r.keepalive === true)).toBe(true);
   });
 
@@ -116,14 +170,15 @@ describe("LabelsStore", () => {
     const page = stubHiddenPage();
     try {
       const store = new LabelsStore({ fetchFn });
-      store.create("Work");
-      await tick();
-      requests.length = 0;
+      store.put({ id: "work", name: "Work", color: "default", updatedAt: 1, deleted: false });
       page.fireHidden();
       await tick();
       const push = requests.find((r) => r.path === "/api/labels/sync");
       expect(push?.method).toBe("POST");
       expect(push?.keepalive).toBe(true);
+      page.fireHidden();
+      await tick();
+      expect(requests).toHaveLength(1);
     } finally {
       page.restore();
     }

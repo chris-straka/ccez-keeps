@@ -3,9 +3,9 @@
 ## Goal
 
 Ship a native Android notes app for `ccez-keeps` in `android/` (sibling to
-`web/`): fast cold start, Room-backed offline-first list, background sync to
-the existing Worker API, authenticated by a per-device token. Web app behind
-Cloudflare Access stays untouched.
+`web/`): fast cold start, Room-backed offline-first list, refresh on open
+and queued uploads to the existing Worker API with a per-device token.
+The web app stays behind Cloudflare Access.
 
 ## Success criteria
 

@@ -10,6 +10,7 @@ import dev.cstraka.keeps.sync.Note
 import dev.cstraka.keeps.sync.mergeDrawingLists
 import dev.cstraka.keeps.sync.mergeLabelLists
 import dev.cstraka.keeps.sync.mergeNoteLists
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,12 +48,13 @@ class SyncEngine(
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
-    /** Immediate push-then-pull. Concurrent callers share one round. */
-    suspend fun flush() {
-        mutex.withLock { round() }
+    /** A write already returns deltas. Only user-initiated refreshes need separate reads. */
+    suspend fun flush(pullChanges: Boolean = true): SyncStatus = mutex.withLock {
+        round(pullChanges = pullChanges)
+        _status.value
     }
 
-    private suspend fun round(deletion: PendingNoteDelete? = null) {
+    private suspend fun round(deletion: PendingNoteDelete? = null, pullChanges: Boolean = true) {
         if (!isOnline()) {
             _status.value = SyncStatus.Offline
             return
@@ -64,14 +66,16 @@ class SyncEngine(
             var guard = 0
             do {
                 push(deletion)
-                pull()
+                if (pullChanges && guard == 0) pull()
                 pushDrawings()
-                pullDrawings()
+                if (pullChanges && guard == 0) pullDrawings()
                 pushLabels()
-                pullLabels()
+                if (pullChanges && guard == 0) pullLabels()
                 guard++
             } while (needsPush() && guard < 5)
             _status.value = SyncStatus.Idle
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: ApiException) {
             _status.value = if (e.status == 401) SyncStatus.NeedsLogin
             else SyncStatus.Error("sync failed: ${e.status}")

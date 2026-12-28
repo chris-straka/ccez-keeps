@@ -44,7 +44,7 @@ async function main(): Promise<void> {
   // Labels converge in the background like notes (flush: re-push anything
   // persisted-but-unsent, then pull); failures stay silent (the sidebar
   // renders from cache and every label write retries).
-  const labelsReady = labels.flush().catch((error: unknown) => {
+  const labelsReady = labels.flush({ pushOnly: document.hidden }).catch((error: unknown) => {
     console.error("[keeps] labels boot sync failed:", error);
   });
   // Home-screen "Idea" shortcut (manifest shortcuts): /?idea opens an idea
@@ -74,8 +74,7 @@ async function main(): Promise<void> {
     }
   });
 
-  // Signed in (or out) from the browser or the app menu: converge now
-  // instead of waiting out the signed-out retry interval.
+  // Sign-in or sign-out from the browser or the app menu.
   onDesktopAccount(() => {
     void sync.flush();
     void labels.flush().catch(() => {});
@@ -95,7 +94,7 @@ async function main(): Promise<void> {
   // pushes dirty rows (edits made while signed out) and pulls deltas. The
   // engine reports via onStatus and backs off from there on failure, so one
   // slow request (cold edge, waking D1) never condemns the session.
-  void sync.flush();
+  void sync.flush({ pushOnly: document.hidden });
 }
 
 main().catch((error: unknown) => {

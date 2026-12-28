@@ -62,7 +62,7 @@ class KeepsApp : Application(), Configuration.Provider {
             .build()
         api = KeepsApi(BuildConfig.BASE_URL, http, authStore::token)
         syncEngine = SyncEngine(this, localStore, api)
-        SyncWorker.schedulePeriodic(this)
+        SyncWorker.cancelLegacyPolling(this)
         Updater.createChannel(this)
         updater = Updater(this, http)
         UpdateWorker.schedulePeriodic(this)

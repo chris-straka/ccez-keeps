@@ -208,7 +208,7 @@ class Updater(private val app: KeepsApp, private val http: OkHttpClient) {
         }
         // Room already holds every edit; pushing now just saves a round
         // after the restart. Bounded so a slow server can't block updates.
-        withTimeoutOrNull(20_000) { runCatching { app.syncEngine.flush() } }
+        withTimeoutOrNull(20_000) { runCatching { app.syncEngine.flush(pullChanges = false) } }
         prefs.edit().putBoolean(KEY_RESUME, true).putBoolean(KEY_MANUAL, manual).apply()
         val installer = app.packageManager.packageInstaller
         installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }

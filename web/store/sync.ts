@@ -1,13 +1,12 @@
 // Lane B: background sync between the Store and the Worker API.
-// Push-then-pull per flush; watermarks: pull cursor (max seen updatedAt)
+// Pull on open or return, upload on edit. The server's pull cursor
 // and push mark (max pushed updatedAt) are persisted separately so an
 // unpushed edit survives reloads and can never hide below the cursor.
 // The drawings lane mirrors notes with its own cursor/pushMark pair and
 // endpoints; both lanes flush together. fetchFn/online are injectable;
 // tests never touch the network. Failed rounds retry with exponential
 // backoff (2s base, 5min cap, jittered) and stop after 8 consecutive
-// failures; 401/403 means the Access session died, so those poll at the
-// cap instead of doubling from the base.
+// failures. A 401/403 waits for the next sign-in or user action.
 import { isDrawing, type Drawing } from "../../shared/drawing.js";
 import { mergeDrawingLists } from "../../shared/drawing-sync.js";
 import { isNote, type Note } from "../../shared/note.js";
@@ -86,6 +85,7 @@ function readCursor(value: unknown): number | null {
 export class SyncEngine {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private flight: Promise<void> | undefined;
+  private uploadingOnly = false;
   // A global push mark can advance past an unsent deletion on a different row.
   private readonly pendingDeletes = new Set<Note>();
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -104,7 +104,7 @@ export class SyncEngine {
       this.onlineHandler = () => {
         // A reconnect is new information: fresh retry series.
         this.failures = 0;
-        void this.flush();
+        void this.flush({ pushOnly: true });
       };
       window.addEventListener("online", this.onlineHandler);
     }
@@ -175,7 +175,7 @@ export class SyncEngine {
     this.deps.onStatus?.(status);
   }
 
-  /** Debounced push-then-pull after local edits (~300ms default). */
+  /** Debounced upload after local edits (~300ms default). */
   schedulePush(): void {
     if (!this.isOnline()) {
       this.setStatus("offline");
@@ -187,20 +187,27 @@ export class SyncEngine {
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      void this.flush();
+      void this.flush({ pushOnly: true });
     }, this.deps.debounceMs ?? 300);
   }
 
-  /**
-   * Immediate push-then-pull. Concurrent callers share one flight (the
-   * first caller's options win).
-   */
+  /** Share concurrent refreshes. A quick return during a close-time
+   * upload still needs to fetch changes once the upload finishes. */
   flush(opts: FlushOptions = {}): Promise<void> {
     if (this.timer !== undefined) {
       clearTimeout(this.timer);
       this.timer = undefined;
     }
+    const uploadOnly = !!(opts.keepalive || opts.pushOnly);
+    if (this.flight && this.uploadingOnly && !uploadOnly) {
+      return this.flight.then(() => this.flush(opts));
+    }
     if (!this.flight) {
+      this.uploadingOnly = uploadOnly;
+      if (this.retryTimer !== undefined) {
+        clearTimeout(this.retryTimer);
+        this.retryTimer = undefined;
+      }
       this.flight = this.round(opts).finally(() => {
         this.flight = undefined;
       });
@@ -227,11 +234,11 @@ export class SyncEngine {
     return this.deps.retryMaxMs ?? DEFAULT_RETRY_MAX_MS;
   }
 
-  private scheduleRetry(delayMs: number): void {
+  private scheduleRetry(delayMs: number, uploadOnly: boolean): void {
     if (this.retryTimer !== undefined) clearTimeout(this.retryTimer);
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
-      void this.flush();
+      void this.flush({ pushOnly: uploadOnly || (typeof document !== "undefined" && document.hidden) });
     }, delayMs);
   }
 
@@ -240,22 +247,22 @@ export class SyncEngine {
       this.setStatus("offline");
       return;
     }
-    this.setStatus("syncing");
+    const uploadOnly = !!(opts.keepalive || opts.pushOnly);
     try {
+      // A clean tab going away must leave the sign-in/error status intact.
+      if (uploadOnly && !(await this.needsPush())) return;
+      this.setStatus("syncing");
       // Loop until quiescent: an edit landing mid-flight schedules work
       // that the in-flight round would otherwise strand below the marks.
       for (let i = 0; i < 5; i += 1) {
+        const refresh = i === 0 && !uploadOnly;
         await this.push(opts);
-        await this.pull(opts);
+        if (refresh) await this.pull(opts);
         await this.pushDrawings(opts);
-        await this.pullDrawings(opts);
+        if (refresh) await this.pullDrawings(opts);
         if (!(await this.needsPush())) break;
       }
       this.failures = 0;
-      if (this.retryTimer !== undefined) {
-        clearTimeout(this.retryTimer);
-        this.retryTimer = undefined;
-      }
       this.setStatus("idle");
     } catch (error) {
       console.error("[keeps] sync round failed:", error);
@@ -266,24 +273,21 @@ export class SyncEngine {
       this.failures += 1;
       const status = httpStatusOf(error);
       const maxAttempts = this.deps.retryMaxAttempts ?? DEFAULT_RETRY_MAX_ATTEMPTS;
+      if (status === 401 || status === 403) {
+        this.setStatus("auth");
+        return;
+      }
       if (this.failures >= maxAttempts) {
         // Out of attempts: stop quietly instead of looping forever. The
         // rows stay dirty above the push mark, so the next edit, reconnect,
         // or push starts a fresh series from scratch.
-        this.setStatus(status === 401 || status === 403 ? "auth" : "failed");
-        return;
-      }
-      if (status === 401 || status === 403) {
-        // Access session expired (or device token revoked): retrying fast
-        // can never succeed and only hammers the Worker. Surface it and
-        // poll slowly so a fresh sign-in converges without a reload.
-        this.setStatus("auth");
-        this.scheduleRetry(this.retryMaxMs());
+        this.setStatus("failed");
         return;
       }
       this.setStatus("error");
       this.scheduleRetry(
         backoffDelayMs(this.failures, this.deps.retryBaseMs ?? DEFAULT_RETRY_BASE_MS, this.retryMaxMs()),
+        uploadOnly,
       );
     }
   }

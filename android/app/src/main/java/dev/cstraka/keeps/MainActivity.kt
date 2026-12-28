@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import dev.cstraka.keeps.ui.EnrollViewModel
 import dev.cstraka.keeps.ui.NotesScreen
 import dev.cstraka.keeps.ui.NotesViewModel
+import dev.cstraka.keeps.sync.SyncWorker
 import dev.cstraka.keeps.ui.NoteFilter
 import dev.cstraka.keeps.update.UpdatePhase
 import dev.cstraka.keeps.update.UpdateWorker
@@ -99,6 +100,11 @@ class MainActivity : ComponentActivity() {
 
     /** Shown in Settings → Updates; re-read whenever Keeps comes back. */
     private val canInstallUpdates = androidx.compose.runtime.mutableStateOf(true)
+
+    override fun onStart() {
+        super.onStart()
+        if (app.authStore.isEnrolled) SyncWorker.refresh(this)
+    }
 
     override fun onResume() {
         super.onResume()

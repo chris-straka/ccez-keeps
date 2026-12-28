@@ -10,11 +10,23 @@ Single user, no collaboration.
 |---|---|
 | UI | Vanilla Web Components, light DOM, CSS-columns masonry |
 | Local store | IndexedDB via `idb` (`web/store/idb-store.ts`) |
-| Sync | Debounced push/pull in `web/store/sync.ts`, LWW on `updatedAt` |
+| Sync | Refresh on open, debounced uploads in `web/store/sync.ts`, LWW on `updatedAt` |
 | API | Hono on a single Worker (`worker/`), Drizzle + D1 |
 | Toolchain | Bun (`bun install`, `bun run build`, `bun run test`, `bunx tsc --noEmit`) |
 | Deploy | `wrangler deploy` (Worker + static assets, one unit) |
 | Auth | Cloudflare Access Allow (exact email), plus Worker JWT check |
+
+## When Keeps syncs
+
+Opening Keeps, returning to its window or tab, or signing in fetches changes
+to notes, drawings and labels. Edits upload separately. A hidden tab only
+sends pending changes. Offline edits retry when connectivity returns or
+when you next open Keeps.
+
+Android cancels the old 15-minute sync job on upgrade. Local reminders still
+run. A reminder set on another device reaches the phone at the next sync,
+so open Keeps on the phone to pick it up before it is due. App updates
+still check GitHub separately.
 
 ## Ideas
 

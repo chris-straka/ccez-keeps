@@ -36,6 +36,7 @@ function mount(initial: Note[] = [], devices?: InstanceType<typeof DevicesClient
     throw new Error("components must not fetch");
   };
   const deletedForever: string[] = [];
+  const selectedTrash: Note[] = [];
   let pushes = 0;
   const store = new MemoryStore(initial);
   // Shared happy-dom document across tests: reset the URL so hash routing
@@ -54,8 +55,9 @@ function mount(initial: Note[] = [], devices?: InstanceType<typeof DevicesClient
       schedulePush: () => {
         pushes += 1;
       },
-      deleteForever: async (id: string) => {
+      deleteForever: async (id, selected) => {
         deletedForever.push(id);
+        selectedTrash.push(selected);
       },
     },
     devices,
@@ -73,7 +75,7 @@ function mount(initial: Note[] = [], devices?: InstanceType<typeof DevicesClient
     tick,
     cards,
     cleanup,
-    stats: () => ({ fetchCalls, pushes, deletedForever }),
+    stats: () => ({ fetchCalls, pushes, deletedForever, selectedTrash }),
   };
 }
 
@@ -1165,8 +1167,9 @@ describe("keeps-app", () => {
   });
 
   test("empty trash arms on first click, deletes each item on second", async () => {
+    const trashed = note({ id: "1", title: "Gone", deleted: true });
     const t = mount([
-      note({ id: "1", title: "Gone", deleted: true }),
+      trashed,
       note({ id: "2", title: "Live" }),
     ]);
     await t.ready;
@@ -1185,6 +1188,7 @@ describe("keeps-app", () => {
     await t.tick();
     await t.tick();
     expect(t.stats().deletedForever).toEqual(["1"]);
+    expect(t.stats().selectedTrash).toEqual([trashed]);
     t.cleanup();
   });
 

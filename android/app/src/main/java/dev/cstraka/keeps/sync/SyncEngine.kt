@@ -132,10 +132,10 @@ class SyncEngine(
      * The UI calls on Main, but the API is blocking. A failed push leaves
      * the tombstone in Trash. A concurrent restore wins over local cleanup.
      */
-    suspend fun deleteForever(id: String) = withContext(Dispatchers.IO) {
+    suspend fun deleteForever(selected: Note) = withContext(Dispatchers.IO) {
         mutex.withLock {
             check(isOnline()) { "deleteForever: offline" }
-            val pending = PendingNoteDelete(store.tombstone(id) ?: return@withLock)
+            val pending = PendingNoteDelete.start(selected, store.noteById(selected.id)) ?: return@withLock
             round(pending)
             store.finishDelete(pending)
         }

@@ -18,7 +18,7 @@ validation, and sync shapes are untouched: markers are just text to them.
 
 Table `drawings(id TEXT PK, strokes TEXT JSON, updatedAt INT, deleted INT,
 seq INT)` via Drizzle `db/schema.ts`; dissemination cursor is a separate
-`_draw_seq` counter (same delete+reinsert minting as notes). A drawing is
+`_draw_seq` counter. A drawing is
 `{ id, strokes: [{ color, width, points: [{x, y}] }], updatedAt, deleted }`
 with points normalized 0..1; caps: 1000 strokes, 2000 points per stroke,
 `0 < width <= 100`, color at most 32 chars. Notes attach drawings with a
@@ -30,8 +30,7 @@ strokes and paints its own canvas. Deleted notes leave orphan drawings
 
 Table `labels(id TEXT PK, name TEXT, color TEXT default 'default',
 updatedAt INT, deleted INT, seq INT)` via Drizzle `db/schema.ts`;
-dissemination cursor is a separate `_label_seq` counter (same
-delete+reinsert minting as notes). A label is
+dissemination cursor is a separate `_label_seq` counter. A label is
 `{ id, name, color, updatedAt, deleted }` with name 1..120 chars and color
 at most 32 chars. Notes attach labels by id through
 `Note.labelIds: string[]` (at most 20 entries, each at most 64 chars,

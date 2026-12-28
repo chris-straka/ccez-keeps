@@ -434,11 +434,12 @@ export class SyncEngine {
     }
   }
 
-  /** Drop only the acknowledged tombstone, even if flush pulled a newer edit. */
-  async deleteForever(id: string): Promise<void> {
+  /** Empty Trash may have pulled a restore while processing the preceding row.
+   * Re-send the original deletion time so a restore still on the server wins too. */
+  async deleteForever(id: string, selected?: Note): Promise<void> {
     if (!this.isOnline()) throw new Error("deleteForever: offline");
-    const expected = await this.store.tombstone(id);
-    if (!expected) return;
+    const expected = await this.store.get(id);
+    if (!expected?.deleted || (selected && !sameTombstone(expected, selected))) return;
     this.pendingDeletes.add(expected);
     try {
       await this.flush();

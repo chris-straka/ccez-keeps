@@ -455,7 +455,7 @@ class NotesViewModel(
 
     fun deleteForever(note: Note) = viewModelScope.launch {
         try {
-            engine.deleteForever(note.id)
+            engine.deleteForever(note)
         } catch (e: Exception) {
             deleteError.value = true
         }

@@ -18,3 +18,5 @@ local.properties
 # Desktop (Tauri): build output and generated schemas
 desktop/target/
 desktop/gen/
+
+/.github/scripts/target/

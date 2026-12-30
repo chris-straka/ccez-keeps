@@ -151,10 +151,13 @@ jobs:
         with:
           name: apk
           path: bundles
+      - name: Build release helper
+        run: cargo build --locked --manifest-path .github/scripts/Cargo.toml --target-dir "$RUNNER_TEMP/publisher"
       - name: Publish the signed APK and checksum
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 .github/scripts/publish.py android
+        run: |
+          "$RUNNER_TEMP/publisher/debug/publish" android
 
   release-macos:
     needs: [release-android, build-macos]
@@ -167,10 +170,13 @@ jobs:
         with:
           pattern: bundle-macos-*
           path: mac
+      - name: Build release helper
+        run: cargo build --locked --manifest-path .github/scripts/Cargo.toml --target-dir "$RUNNER_TEMP/publisher"
       - name: Attach the Mac downloads, then switch the updater
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 .github/scripts/publish.py macos
+        run: |
+          "$RUNNER_TEMP/publisher/debug/publish" macos
 
   prune-old-releases:
     needs: [release-macos]
@@ -179,7 +185,10 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
+      - name: Build release helper
+        run: cargo build --locked --manifest-path .github/scripts/Cargo.toml --target-dir "$RUNNER_TEMP/publisher"
       - name: Keep the latest release and a rollback for both platforms
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 .github/scripts/publish.py prune
+        run: |
+          "$RUNNER_TEMP/publisher/debug/publish" prune

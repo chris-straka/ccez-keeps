@@ -16,9 +16,10 @@ name: release
 #
 # One-time setup before the first release (repo Settings -> Secrets ->
 # Actions), required for installs over previous versions
-# (`keytool -genkey -v -keystore ~/keeps-upload.jks -keyalg RSA
+# (`mkdir -p -m 700 ~/.android/keystores`, then
+# `keytool -genkey -v -keystore ~/.android/keystores/keeps-upload.jks -keyalg RSA
 # -keysize 2048 -validity 10000 -alias upload`, same password twice):
-#   KEEPS_KEYSTORE_BASE64  (`base64 -i ~/keeps-upload.jks | pbcopy`)
+#   KEEPS_KEYSTORE_BASE64  (`base64 -i ~/.android/keystores/keeps-upload.jks | pbcopy`)
 #   KEEPS_KEYSTORE_PASSWORD
 #   KEEPS_KEY_ALIAS          (e.g. `upload`)
 #   KEEPS_KEY_PASSWORD       (may equal the store password)

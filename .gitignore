@@ -20,3 +20,4 @@ desktop/target/
 desktop/gen/
 
 /.github/scripts/target/
+/android/store/tools/target/

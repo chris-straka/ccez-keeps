@@ -9,9 +9,9 @@ Everything a Play listing needs except the console clicks (see below).
 - `graphics/icon-512.png` — high-res icon (512×512).
 - `graphics/feature-graphic-1024x500.png` — feature graphic (1024×500).
 - `graphics/screenshots/` — 4 phone screenshots (1080×2400, PNG).
-- `tools/make_graphics.py` — regenerates the icon + feature graphic from
-  `web/icon.svg` (no SVG rasterizer needed):
-  `uv run --with pillow android/store/tools/make_graphics.py`
+- `tools/` contains the Rust generator. It uses Helvetica on Mac or DejaVu Sans on Linux.
+  Run `cargo run --locked --manifest-path android/store/tools/Cargo.toml` from the repository root.
+  Append `-- /path/to/preview` to write a separate preview.
 
 ## Screenshot provenance
 

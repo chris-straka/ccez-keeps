@@ -139,6 +139,22 @@ describe("deepseekTitler", () => {
     expect(await deepseekTitler(KEY, none)("x")).toBeNull();
   });
 
+  test("only the deployment binding can override the direct Flash ID", async () => {
+    const models: string[] = [];
+    const fake = (async (url: string, init: RequestInit) => {
+      expect(url).toBe(DEEPSEEK_URL);
+      const body = JSON.parse(String(init.body));
+      models.push(body.model);
+      expect(body.messages[1].content).toBe("deepseek-flash");
+      return reply("Réunion");
+    }) as unknown as typeof fetch;
+    for (const binding of ["deepseek-v5.1-flash", "", "deepseek/plan", "other", "deepseek-" + "x".repeat(88)]) {
+      await deepseekTitler(KEY, fake, binding)("deepseek-flash");
+    }
+    expect(models).toEqual(["deepseek-v5.1-flash", ...Array(4).fill("deepseek-flash")]);
+    expect(titlerFor(undefined, "deepseek-v5.1-flash")).toBeUndefined();
+  });
+
   test("words 401, 402 and 429 for the logs", async () => {
     const cases: Array<[number, RegExp]> = [
       [401, /rejected the key \(401\).*DEEPSEEK_API_KEY/],

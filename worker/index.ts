@@ -38,6 +38,8 @@ export interface WorkerEnv {
   IDEAS_READER_SHA256?: string;
   /** DeepSeek key for note titles (wrangler secret); unset = titles 503. */
   DEEPSEEK_API_KEY?: string;
+  /** Direct Flash model published by the Words model hook. */
+  DEEPSEEK_FLASH_MODEL?: string;
 }
 
 export interface AppDeps {
@@ -430,7 +432,7 @@ export default {
         assetsFetch: (req) => env.ASSETS.fetch(req),
         access: { teamDomain: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD },
         ideasReaderHash: env.IDEAS_READER_SHA256,
-        titler: titlerFor(env.DEEPSEEK_API_KEY),
+        titler: titlerFor(env.DEEPSEEK_API_KEY, env.DEEPSEEK_FLASH_MODEL),
       });
       return app.fetch(request, env);
     }

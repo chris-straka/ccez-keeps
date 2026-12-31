@@ -1,13 +1,18 @@
 // Note titles (owner, 2026-11-10: "I should not be allowed to set the
 // title"): clients send a saved note's text to POST /api/title and get a
-// few words back from DeepSeek (deepseek-flash, thinking off; its key the
+// few words back from DeepSeek (Flash, thinking off; its key the
 // wrangler secret DEEPSEEK_API_KEY). The client writes the title into its
 // note and syncs it like any edit. Unset key = 503; the note just stays
 // untitled.
 
-/** DeepSeek's chat completions and model: the one place they live. */
 export const DEEPSEEK_URL = "https://api.deepseek.com/chat/completions";
-export const TITLE_MODEL = "deepseek-flash";
+// Words publishes the direct Flash ID through the deployment environment.
+// A missing or invalid binding keeps older deployments and local dev working.
+function titleModel(configured?: string): string {
+  return configured && /^deepseek-[A-Za-z0-9._-]{1,87}$/.test(configured)
+    ? configured
+    : "deepseek-flash";
+}
 /** Text sent for a title: the opening of the note is enough. */
 const MAX_TEXT = 4000;
 
@@ -53,13 +58,15 @@ export function cleanTitle(raw: string): string | null {
 export function deepseekTitler(
   key: string,
   fetchImpl: typeof fetch = fetch,
+  flashModel?: string,
 ): Titler {
+  const model = titleModel(flashModel);
   return async (text) => {
     const res = await fetchImpl(DEEPSEEK_URL, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: TITLE_MODEL,
+        model,
         thinking: { type: "disabled" },
         messages: [
           {
@@ -82,6 +89,6 @@ export function deepseekTitler(
 }
 
 /** The Worker's titler: none (titles 503) without a key. */
-export function titlerFor(key: string | undefined): Titler | undefined {
-  return key ? deepseekTitler(key) : undefined;
+export function titlerFor(key: string | undefined, flashModel?: string): Titler | undefined {
+  return key ? deepseekTitler(key, fetch, flashModel) : undefined;
 }

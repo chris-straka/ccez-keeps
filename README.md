@@ -141,6 +141,15 @@ Worker secrets: `DEEPSEEK_API_KEY` (note titles through DeepSeek,
 = `/api/title` answers 503) and `IDEAS_READER_SHA256` (set by
 `deploy.yml`, see docs/access.md).
 
+The Worker uses the direct Flash model selected in Words on z. Install
+`cli/sync-title-model.sh` as an executable in
+`~/.config/ccez-words/model-hooks.d/` on z. It copies only the Flash ID
+to the repository variable `DEEPSEEK_FLASH_MODEL` and dispatches the
+existing deployment on main when it changes. Run `ccez-words models sync`
+to retry a failed deployment. Model refreshes skip Android, D1 migrations
+and secret updates. Local deployments without a binding use the original
+Flash ID. Title requests never contact z.
+
 D1 point-in-time recovery: D1 Time Travel in the dashboard
 (`ccez-keeps` database). IndexedDB escape hatch: the app has no UI for it
 yet — export via DevTools console with the store's `exportJson()`.

@@ -6,12 +6,12 @@ import { join } from "node:path";
 function current(number: number, runs: object[], error = 0, job = "deploy", attempt = 1) {
   const dir = mkdtempSync(join(tmpdir(), "keeps-deploy-"));
   try {
-    writeFileSync(join(dir, "curl"), `#!/bin/sh
-case "$*" in
-  *"Cache-Control: no-cache"*"&check=$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB") ;;
+    writeFileSync(join(dir, "gh"), `#!/bin/sh
+case "$1 $2 $3 $4 $5" in
+  "api -H Cache-Control: no-cache repos/test/keeps/"*"&check=$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB --jq") ;;
   *) exit 4 ;;
 esac
-printf "%s" "$HISTORY"
+printf "%s" "$HISTORY" | jq -r "$6"
 exit "$STATUS"
 `, { mode: 0o700 });
     const result = Bun.spawnSync([join(import.meta.dir, "../cli/deploy-current.sh")], {
@@ -19,7 +19,6 @@ exit "$STATUS"
         PATH: dir + ":/usr/bin:/bin",
         HISTORY: JSON.stringify({ workflow_runs: runs }),
         STATUS: String(error),
-        GITHUB_API_URL: "https://example.invalid",
         GITHUB_REPOSITORY: "test/keeps",
         GITHUB_RUN_NUMBER: String(number),
         GITHUB_JOB: job,

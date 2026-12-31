@@ -41,6 +41,8 @@ jobs:
       # An old test run must not displace a newer queued deploy.
       - id: latest
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: cli/deploy-current.sh >> "$GITHUB_OUTPUT"
 
   # Android unit tests plus the instrumented UI tests on an emulator
@@ -119,6 +121,8 @@ jobs:
       - run: bun run build
       # Recheck under the deploy lock, before any production changes.
       - id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: cli/deploy-current.sh >> "$GITHUB_OUTPUT"
       - name: Apply D1 migrations (remote)
         if: steps.latest.outputs.current == 'true' && !inputs.title_model_only

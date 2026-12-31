@@ -145,7 +145,9 @@ The Worker uses the direct Flash model selected in Words on z. Install
 `cli/sync-title-model.sh` as an executable in
 `~/.config/ccez-words/model-hooks.d/` on z. It copies only the Flash ID
 to the repository variable `DEEPSEEK_FLASH_MODEL` and dispatches the
-existing deployment on main when it changes. Run `ccez-words models sync`
+existing deployment on main when it changes. The workflow checks the latest
+main run before queuing and again under the deployment lock. Older runs
+skip publication even when both runs use the same commit. Run `ccez-words models sync`
 to retry a failed deployment. Model refreshes skip Android, D1 migrations
 and secret updates. Local deployments without a binding use the original
 Flash ID. Title requests never contact z.

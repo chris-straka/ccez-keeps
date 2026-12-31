@@ -27,6 +27,8 @@ on:
 
 jobs:
   test-web:
+    outputs:
+      current: ${{ steps.latest.outputs.current }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -36,6 +38,10 @@ jobs:
       - run: bun install
       - run: bun run test
       - run: bunx tsc --noEmit
+      # An old test run must not displace a newer queued deploy.
+      - id: latest
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: cli/deploy-current.sh >> "$GITHUB_OUTPUT"
 
   # Android unit tests plus the instrumented UI tests on an emulator
   # (KVM on the hosted runner). Not a gate for the web deploy: the
@@ -97,7 +103,7 @@ jobs:
 
   deploy:
     needs: [test-web]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.test-web.outputs.current == 'true'
     # One deploy at a time: two overlapping runs race the secret step
     # ("latest version of your Worker isn't currently deployed").
     concurrency:
@@ -111,13 +117,17 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install
       - run: bun run build
+      # Recheck under the deploy lock, before any production changes.
+      - id: latest
+        run: cli/deploy-current.sh >> "$GITHUB_OUTPUT"
       - name: Apply D1 migrations (remote)
-        if: ${{ !inputs.title_model_only }}
+        if: steps.latest.outputs.current == 'true' && !inputs.title_model_only
         run: bunx wrangler@4 d1 migrations apply ccez-keeps --remote
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Deploy worker + assets
+        if: steps.latest.outputs.current == 'true'
         run: |
           if [[ -n "$DEEPSEEK_FLASH_MODEL" ]]; then
             [[ "$DEEPSEEK_FLASH_MODEL" =~ ^deepseek-[A-Za-z0-9._-]{1,87}$ ]] || exit 1
@@ -133,7 +143,7 @@ jobs:
       # reader token lives here; the raw token stays on the intake host
       # (~/.config/mediaforge/keeps-ideas.token). Unset = the feed 503s.
       - name: Set the ideas reader hash
-        if: "!inputs.title_model_only && env.IDEAS_READER_SHA256 != ''"
+        if: "steps.latest.outputs.current == 'true' && !inputs.title_model_only && env.IDEAS_READER_SHA256 != ''"
         run: printf '%s' "$IDEAS_READER_SHA256" | bunx wrangler@4 secret put IDEAS_READER_SHA256
         env:
           IDEAS_READER_SHA256: ${{ secrets.IDEAS_READER_SHA256 }}
